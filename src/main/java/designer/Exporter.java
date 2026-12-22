@@ -1,6 +1,8 @@
 package designer;
 
+import designer.model.Action;
 import designer.model.Charts;
+import designer.model.Checks;
 import designer.model.ControllerWriter;
 import designer.model.Doc;
 import designer.model.Element;
@@ -26,8 +28,9 @@ public final class Exporter {
     /** Was exportiert wird. Bei einem Projekt gehören FXML, CSS und Controller immer dazu. */
     public record Options(boolean project, boolean fxml, boolean css, boolean controllers, List<Doc> windows, Doc first, String name, String pkg) {}
 
-    /** {@code missing} sind Bilder, die es nicht mehr gibt, {@code foreign} Klassen, die nur der Nutzer hat. */
-    public record Result(Path folder, List<String> written, List<String> kept, Set<String> missing, Set<String> foreign) {}
+    /** {@code missing} sind Bilder, die es nicht mehr gibt, {@code foreign} Klassen, die nur der Nutzer hat,
+     * {@code open} Methoden mit eigenem Code, denen die gewählte Aktion noch fehlt. */
+    public record Result(Path folder, List<String> written, List<String> kept, Set<String> missing, Set<String> foreign, List<String> open) {}
 
     private enum Mode { REPLACE, KEEP, EXTEND }
 
@@ -61,7 +64,7 @@ public final class Exporter {
 
     public static Result run(Options o, Path folder) throws IOException {
         Exporter x = new Exporter(o);
-        List<String> written = new ArrayList<>(), kept = new ArrayList<>();
+        List<String> written = new ArrayList<>(), kept = new ArrayList<>(), open = new ArrayList<>();
         for (var e : x.items.entrySet()) {
             Path to = folder.resolve(e.getKey());
             Item i = e.getValue();
@@ -73,7 +76,7 @@ public final class Exporter {
                 kept.add(e.getKey());
                 continue;
             } else if (there && i.mode == Mode.EXTEND) {
-                String old = Files.readString(to), next = ControllerWriter.extend(old, i.doc, x.base);
+                String old = Files.readString(to), next = ControllerWriter.extend(old, i.doc, x.base, open);
                 if (next.equals(old)) {
                     kept.add(e.getKey());
                     continue;
@@ -82,7 +85,7 @@ public final class Exporter {
             } else Studio.write(to, i.text);
             written.add(e.getKey());
         }
-        return new Result(folder, written, kept, x.missing, x.foreign);
+        return new Result(folder, written, kept, x.missing, x.foreign, open);
     }
 
     /** Fenster, denen ein Controller fehlt, ohne den ihr FXML nicht lädt oder unvollständig bleibt. */
@@ -90,10 +93,13 @@ public final class Exporter {
         return windows.stream().filter(d -> !d.fxRoot && blank(d.controller) && needsController(d)).toList();
     }
 
-    /** Für Methoden und für die Werte von Kreisdiagrammen. */
+    /** Für Methoden, Meldungen, Dialoge, Prüfungen und die Werte von Kreisdiagrammen. */
     public static boolean needsController(Doc d) {
-        boolean[] any = {false};
-        d.root.walk(e -> any[0] |= Charts.needsCode(e));
+        boolean[] any = {!Checks.in(d).isEmpty()};
+        d.root.walk(e -> {
+            Action a = Action.of(e);
+            any[0] |= Charts.needsCode(e) || a.tells() || a.kind() == Action.Kind.DIALOG || a.kind() == Action.Kind.CLOSE;
+        });
         return any[0] || handles(d);
     }
 
@@ -137,11 +143,12 @@ public final class Exporter {
         c.imports.addAll(d.imports);
         c.instructions.addAll(d.instructions);
         c.controller = blank(d.controller) ? null : d.controller.trim();
-        boolean links = o.windows.size() > 1 && !d.fxRoot && links(c);
+        boolean links = !d.fxRoot && links(c);
         if (o.project && c.controller == null && !d.fxRoot && (links || needsController(c))) c.controller = ControllerWriter.className(d);
         if (o.project && c.controller != null && !c.controller.contains(".")) c.controller = o.pkg + "." + c.controller;
-        if (links && c.controller != null && (o.project || o.controllers)) wire(c);
+        if (c.controller != null && (o.project || o.controllers)) wire(c);
         if (o.project || o.fxml) c.root.walk(e -> image(e, d));
+        if (o.project || o.css) sheets(c.root, d);
         if (c.controller != null) names(c);
         c.root.walk(e -> {
             if (!c.renderable(e) && !e.type.contains(":")) foreign.add(e.type);
@@ -150,8 +157,8 @@ public final class Exporter {
     }
 
     private Doc target(Element e) {
-        String to = e.get(Studio.LINK);
-        return to == null ? null : o.windows.stream().filter(w -> !w.fxRoot && w.title.equalsIgnoreCase(to)).findFirst().orElse(null);
+        Action a = Action.of(e);
+        return !a.opens() ? null : o.windows.stream().filter(w -> !w.fxRoot && w.title.equalsIgnoreCase(a.text())).findFirst().orElse(null);
     }
 
     private boolean links(Doc c) {
@@ -160,25 +167,36 @@ public final class Exporter {
         return any[0];
     }
 
-    /** Was in der Vorschau ein anderes Fenster öffnet, soll es auch im Programm tun. */
+    /** Was in der Vorschau beim Klick geschieht, soll es auch im Programm tun. */
     private void wire(Doc c) {
+        boolean checks = !Checks.in(c).isEmpty();
         c.root.walk(e -> {
+            Action a = Action.of(e);
             Doc to = target(e);
-            if (to == null) return;
-            boolean menu = e.type.endsWith("MenuItem"), action = menu || Set.of("Button", "ToggleButton", "Hyperlink").contains(e.type);
-            String event = action ? "onAction" : "onMouseClicked";
+            boolean check = a.check() && checks;
+            if (a.opens() ? to == null && !check : a.kind() == Action.Kind.NONE && !check) return;
+            String event = Action.event(e);
             if (e.get(event) != null) return;
-            String name = "oeffne" + ControllerWriter.className(to).replaceFirst("Controller$", "");
+            if (to == null || check) {
+                e.set(event, "#" + ControllerWriter.methodName(c, e));
+                return;
+            }
+            boolean menu = e.type.endsWith("MenuItem"), action = event.equals("onAction");
+            String name = "oeffne" + ControllerWriter.className(to).replaceFirst("Controller$", "") + (a.kind() == Action.Kind.DIALOG ? "Dialog" : "");
             // Je Ereignisart eine eigene Methode, weil sich ihre Parameter unterscheiden.
             e.set(event, "#" + name + (menu ? "AusMenue" : action ? "" : "PerKlick"));
         });
     }
 
-    /** Der Controller erreicht ein Kreisdiagramm nur über seine fx:id. */
+    /** Der Controller erreicht Kreisdiagramme und geprüfte Felder nur über ihre fx:id. */
     private static void names(Doc c) {
         Set<String> taken = new LinkedHashSet<>();
         c.root.walk(e -> taken.add(e.get("fx:id")));
         c.root.walk(e -> {
+            if (Checks.of(e) != null && e.get("fx:id") == null) {
+                e.set("fx:id", ControllerWriter.fieldName(c, e));
+                taken.add(e.get("fx:id"));
+            }
             if (!Charts.needsCode(e) || e.get("fx:id") != null) return;
             String id = "kreisdiagramm";
             for (int i = 2; !taken.add(id); i++) id = "kreisdiagramm" + i;
@@ -204,8 +222,8 @@ public final class Exporter {
                 return;
             }
             if (rel == null) {
-                rel = "bilder/" + from.getFileName();
-                e.set("#image", "@bilder/" + new URI(null, null, from.getFileName().toString(), null).getRawPath());
+                rel = free("bilder/" + from.getFileName(), from);
+                e.set("#image", "@" + new URI(null, null, rel, null).getRawPath());
             }
             items.put(place + rel, new Item(Mode.REPLACE, null, null, from));
         } catch (URISyntaxException | IllegalArgumentException x) {
@@ -217,14 +235,63 @@ public final class Exporter {
         var s = o.windows.get(0).sheet;
         if (s.text.isBlank() || o.windows.stream().noneMatch(w -> s.isUsedBy(w.root))) return;
         items.put(place + s.name, new Item(Mode.REPLACE, s.text, null, null));
-        if (s.file == null) return;
-        int slash = s.name.lastIndexOf('/');
-        var m = java.util.regex.Pattern.compile("url\\(\\s*[\"']?([^\"')]+)[\"']?\\s*\\)").matcher(s.text);
+        if (s.file != null) assets(s.text, s.file, s.name);
+    }
+
+    /** Stilvorlagen, die ein Fenster zusätzlich zur gemeinsamen hat, etwa nach einem Import. */
+    private void sheets(Element root, Doc d) {
+        for (String ref : designer.model.Sheet.references(root)) {
+            if (d.sheet.name.equals(designer.model.Sheet.local(ref))) continue;
+            Path from;
+            String name;
+            try {
+                if (ref.startsWith("file:")) {
+                    from = Path.of(new URI(ref.replace(" ", "%20")));
+                    name = free("stile/" + from.getFileName(), from);
+                } else if (designer.model.Sheet.local(ref) != null && d.file != null) {
+                    name = designer.model.Sheet.local(ref);
+                    from = d.file.toAbsolutePath().getParent().resolve(name);
+                } else continue;
+                if (!Files.isRegularFile(from)) {
+                    missing.add(from.getFileName().toString());
+                    continue;
+                }
+                items.put(place + name, new Item(Mode.REPLACE, null, null, from));
+                assets(Files.readString(from), from, name);
+                if (ref.startsWith("file:")) swap(root, ref, "@" + new URI(null, null, name, null).getRawPath());
+            } catch (IOException | URISyntaxException | IllegalArgumentException x) {
+                missing.add(ref);
+            }
+        }
+    }
+
+    /** Zwei gleichnamige Dateien aus verschiedenen Ordnern dürfen sich nicht verdrängen. */
+    private String free(String wish, Path from) {
+        int dot = wish.lastIndexOf('.');
+        String n = wish;
+        for (int i = 2; items.get(place + n) != null && !from.equals(items.get(place + n).source); i++) n = wish.substring(0, dot) + i + wish.substring(dot);
+        return n;
+    }
+
+    private static void swap(Element root, String from, String to) {
+        String v = root.get("stylesheets");
+        if (v != null) root.attrs.put("stylesheets", v.replace(from, to));
+        root.raw.replaceAll(r -> !r.name().equals("stylesheets") ? r : new designer.model.Raw(r.name(), r.attrs(), r.children().stream().map(c -> {
+            Map<String, String> attrs = new LinkedHashMap<>(c.attrs());
+            attrs.replaceAll((k, x) -> x.equals(from) ? to : x);
+            return new designer.model.Raw(c.name(), attrs, c.children(), c.text());
+        }).toList(), r.text()));
+    }
+
+    /** Bilder und Schriften, auf die eine CSS-Datei zeigt. */
+    private void assets(String css, Path file, String name) {
+        int slash = name.lastIndexOf('/');
+        var m = java.util.regex.Pattern.compile("url\\(\\s*[\"']?([^\"')]+)[\"']?\\s*\\)").matcher(css);
         while (m.find()) {
             String rel = m.group(1).trim();
             if (rel.contains(":") || rel.contains("..") || rel.startsWith("/")) continue;
-            Path from = s.file.toAbsolutePath().getParent().resolve(rel);
-            if (Files.isRegularFile(from)) items.put(place + s.name.substring(0, slash + 1) + rel, new Item(Mode.REPLACE, null, null, from));
+            Path from = file.toAbsolutePath().getParent().resolve(rel);
+            if (Files.isRegularFile(from)) items.put(place + name.substring(0, slash + 1) + rel, new Item(Mode.REPLACE, null, null, from));
             else missing.add(rel);
         }
     }

@@ -24,6 +24,7 @@ public final class Drive {
     static File dir;
 
     public static void main(String[] a) throws Exception {
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> { e.printStackTrace(); System.exit(1); });
         dir = new File(a[0]);
         dir.mkdirs();
         java.nio.file.Path home = java.nio.file.Files.createTempDirectory("designer");
@@ -47,6 +48,7 @@ public final class Drive {
             Fx.on(() -> { shell.showStart(false); return null; });
             fire("Helle oder dunkle Oberfläche");
             if (a[1].equals("teil3")) export(home);
+            else if (a[1].equals("teil4")) act();
             else extras(home);
             System.out.println("fertig");
             Platform.exit();
@@ -140,6 +142,7 @@ public final class Drive {
         extras(home);
         Fx.on(() -> { stage.setWidth(1480); stage.setHeight(920); return null; });
         export(home);
+        act();
         System.out.println("fertig");
         Platform.exit();
     }
@@ -221,6 +224,7 @@ public final class Drive {
         check(form.children.size() == kids + 1 && form.children.stream().anyMatch(e -> e.type.equals("HBox")), "Baustein im zweiten Fenster abgelegt");
         click(at(login), 1);
         button("Verhalten");
+        button("Fenster wechseln");
         button("Fenster");
         shot("a-fenster");
         fire("Helle oder dunkle Oberfläche");
@@ -333,6 +337,105 @@ public final class Drive {
         shot("e-fertig");
     }
 
+    static void pre(String name) throws Exception {
+        pause(400);
+        var shot = Fx.on(() -> robot.getScreenCapture(null, new javafx.geometry.Rectangle2D(0, 0, 1480, 920)));
+        Fx.on(() -> javax.imageio.ImageIO.write(SwingFXUtils.fromFXImage(shot, null), "png", new File(dir, name + ".png")));
+    }
+
+    static Stage other(Stage not) throws Exception {
+        return Fx.on(() -> javafx.stage.Window.getWindows().stream().filter(w -> w instanceof Stage && w != stage && w != not).map(w -> (Stage) w).reduce((x, y) -> y).orElse(null));
+    }
+
+    static void press(Stage s, String text) throws Exception {
+        Fx.on(() -> { s.getScene().getRoot().lookupAll(".button").stream().map(k -> (javafx.scene.control.Button) k).filter(k -> text.equals(k.getText())).findFirst().get().fire(); return null; });
+        pause(300);
+    }
+
+    /** Quellcode tippen, Eingaben prüfen und Dialoge. */
+    static void act() throws Exception {
+        open("anmeldung");
+        Element send = studio.doc().root.children.get(1).children.get(5), user = studio.doc().root.children.get(1).children.get(1);
+        Fx.on(() -> { studio.select(send); return null; });
+        button("FXML");
+        shot("f-quellcode");
+        var code = (javafx.scene.control.TextArea) Fx.on(() -> shell.lookupAll(".source").stream().filter(n -> "FXML-Quelltext".equals(n.getAccessibleText())).findFirst().get());
+        check(code.getSelectedText().startsWith("<Button"), "Gewähltes Element im Quellcode markiert: " + code.getSelectedText().split(" ")[0]);
+        Fx.on(() -> { code.requestFocus(); code.positionCaret(code.getText().indexOf("text=\"Anmelden") + 6); return null; });
+        type("jetzt ");
+        pause(500);
+        check(studio.selected().get("text").equals("jetzt Anmelden"), "Getippt: " + studio.selected().get("text"));
+        check(Fx.on(code::isFocused), "Das Feld behält die Tastatur");
+        Fx.on(() -> { int at = code.getText().indexOf("</children>"); code.positionCaret(at + 2); return null; });
+        type("x");
+        pause(500);
+        shot("f-fehler");
+        check(studio.selected().get("text").equals("jetzt Anmelden"), "Fehler ändert das Fenster nicht");
+        press(KeyCode.BACK_SPACE);
+        pause(500);
+        for (int[] s : new int[][] {{760, 540}, {1480, 920}}) {
+            Fx.on(() -> { stage.setWidth(s[0]); stage.setHeight(s[1]); return null; });
+            pause(250);
+            if (s[0] == 760) { fire("FXML ein- und ausblenden"); shot("f-760"); fire("FXML ein- und ausblenden"); }
+        }
+        Fx.on(() -> { shell.canvas().requestFocus(); return null; });
+        button("Bausteine");
+        // Regeln
+        Element name = studio.doc().root.find(user.uid);
+        Fx.on(() -> { studio.select(name); return null; });
+        button("Verhalten");
+        check(box("Pflichtfeld", 0), "Pflichtfeld angekreuzt");
+        button("E-Mail");
+        shot("f-regel");
+        Element go = studio.doc().root.find(send.uid);
+        check("Pflichtfeld; E-Mail".equals(name.get("userData")) && "Eingaben prüfen".equals(studio.doc().root.find(send.uid).get("userData")), "Regel " + name.get("userData") + ", Knopf " + go.get("userData"));
+        fire("Weiteres Fenster für dieses Projekt");
+        shot("f-weiteres");
+        click(Fx.on(() -> { Node n = (Node) shell.lookupAll(".start-card").toArray()[4]; return n.localToScene(60, 60); }), 1);
+        shot("f-dialog");
+        combo(KeyCode.TAB);
+        pause(300);
+        check(studio.doc().title.equals("Anmeldung.fxml"), "Zurück bei " + studio.doc().title);
+        Fx.on(() -> { studio.select(studio.doc().root.find(send.uid)); return null; });
+        button("Verhalten");
+        button("Fenster als Dialog öffnen");
+        shot("f-aktion");
+        check("Eingaben prüfen; Dialog: Dialog.fxml".equals(studio.selected().get("userData")), "Aktion " + studio.selected().get("userData"));
+        Element forgot = studio.doc().root.children.get(1).children.get(6);
+        Fx.on(() -> { studio.select(forgot); return null; });
+        button("Rückfrage stellen");
+        shot("f-frage");
+        press(KeyCode.F5);
+        pause(500);
+        Stage pre = other(null);
+        Fx.on(() -> { pre.setX(100); pre.setY(60); return null; });
+        press(pre, "jetzt Anmelden");
+        pre("f-vorschau-fehler");
+        check(other(pre) == null, "Leeres Feld hält auf");
+        Fx.on(() -> { ((javafx.scene.control.TextField) pre.getScene().getRoot().lookup("#benutzer")).setText("a@b.at"); return null; });
+        press(pre, "jetzt Anmelden");
+        Stage box = other(pre);
+        check(box != null, "Dialog geht auf");
+        Fx.on(() -> { box.setX(300); box.setY(200); return null; });
+        press(box, "Übernehmen");
+        pre("f-vorschau-dialog");
+        check(box.isShowing(), "Dialog prüft seine Felder");
+        press(box, "Abbrechen");
+        check(!box.isShowing(), "Abbrechen schließt den Dialog");
+        for (String t : new String[] {"Klar", "Nacht", "Beere"}) {
+            Fx.on(() -> { pre.hide(); return null; });
+            style(t);
+            press(KeyCode.F5);
+            pause(400);
+            Fx.on(() -> { pre.setX(100); pre.setY(60); ((javafx.scene.control.Hyperlink) pre.getScene().getRoot().lookup(".hyperlink")).fire(); return null; });
+            pause(300);
+            Stage ask = other(pre);
+            pre("f-frage-" + t);
+            Fx.on(() -> { ask.close(); return null; });
+        }
+        Fx.on(() -> { pre.hide(); return null; });
+    }
+
     static boolean box(String text, int i) throws Exception {
         Point2D p = Fx.on(() -> shell.lookupAll(".s-check").stream().filter(n -> n instanceof javafx.scene.control.CheckBox c && c.getText().equals(text)).skip(i).findFirst().map(n -> n.localToScene(8, n.getLayoutBounds().getHeight() / 2)).orElse(null));
         if (p == null) return false;
@@ -366,6 +469,7 @@ public final class Drive {
 
     /** Klickt wirklich auf den Knopf mit diesem Text. */
     static void button(String text) throws Exception {
+        pause(150);
         click(Fx.on(() -> {
             Node n = shell.lookupAll(".s-btn").stream().filter(b -> ((javafx.scene.control.Button) b).getText().equals(text) && b.localToScene(b.getLayoutBounds()).getHeight() > 0).findFirst().orElseThrow(() -> new IllegalStateException(text));
             return n.localToScene(n.getLayoutBounds().getWidth() / 2, n.getLayoutBounds().getHeight() / 2);
@@ -432,7 +536,7 @@ public final class Drive {
 
     static void type(String s) throws Exception {
         for (char c : s.toCharArray()) {
-            KeyCode k = KeyCode.valueOf(String.valueOf(Character.toUpperCase(c)));
+            KeyCode k = c == ' ' ? KeyCode.SPACE : KeyCode.valueOf(String.valueOf(Character.toUpperCase(c)));
             boolean up = Character.isUpperCase(c);
             Fx.on(() -> { if (up) robot.keyPress(KeyCode.SHIFT); robot.keyType(k); if (up) robot.keyRelease(KeyCode.SHIFT); return null; });
         }

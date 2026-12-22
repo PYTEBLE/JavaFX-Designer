@@ -53,7 +53,7 @@ class ExportTest {
         return new Exporter.Options(true, true, true, true, all, all.get(0), "Mein Lager", "de.lager");
     }
 
-    private static void compile(Path src, Path out) throws Exception {
+    static void compile(Path src, Path out) throws Exception {
         List<String> args = new ArrayList<>(List.of("-d", out.toString(), "-encoding", "UTF-8", "-cp", System.getProperty("java.class.path")));
         try (var f = Files.walk(src)) {
             f.filter(p -> p.toString().endsWith(".java")).map(Path::toString).forEach(args::add);

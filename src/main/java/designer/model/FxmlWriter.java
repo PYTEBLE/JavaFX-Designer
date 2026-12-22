@@ -20,6 +20,8 @@ public final class FxmlWriter {
     private final Set<String> imports = new TreeSet<>();
     private final Set<String> groups = new HashSet<>();
     private boolean unresolved;
+    /** Wo im Text die Kopfzeile jedes Elements steht. */
+    private final Map<Integer, int[]> places = new java.util.HashMap<>();
 
     private FxmlWriter(Doc doc, boolean design) {
         this.doc = doc;
@@ -33,6 +35,14 @@ public final class FxmlWriter {
     /** Fassung für die Leinwand: Jeder Baustein trägt seine Kennung als fx:id "jfxd_…". */
     public static String design(Doc doc) {
         return new FxmlWriter(doc, true).run();
+    }
+
+    /** Anfang und Ende der Kopfzeile eines Elements im Text von {@link #export}; null, wenn es nicht vorkommt. */
+    public static int[] place(Doc doc, Element e) {
+        FxmlWriter w = new FxmlWriter(doc, false);
+        int head = w.run().length() - w.out.length();
+        int[] p = w.places.get(e.uid);
+        return p == null ? null : new int[] {head + p[0], head + p[1]};
     }
 
     public static String designId(Element e) {
@@ -101,7 +111,9 @@ public final class FxmlWriter {
             }
         }
 
-        indent(depth).append('<').append(tag);
+        if (!design) notes(e.notes, depth);
+        int from = indent(depth).length();
+        out.append('<').append(tag);
         if (e == doc.root) {
             out.append(" xmlns=\"http://javafx.com/javafx/21\" xmlns:fx=\"http://javafx.com/fxml/1\"");
             if (!design && doc.controller != null && !doc.controller.isBlank()) out.append(" fx:controller=\"").append(escape(doc.controller)).append('"');
@@ -115,11 +127,10 @@ public final class FxmlWriter {
             indent(depth).append("</").append(tag).append(">\n");
             return;
         }
-        if (nested.isEmpty() && e.children.isEmpty()) {
-            out.append("/>\n");
-            return;
-        }
-        out.append(">\n");
+        boolean empty = nested.isEmpty() && e.children.isEmpty() && (design || e.tail.isEmpty());
+        out.append(empty ? "/>\n" : ">\n");
+        places.put(e.uid, new int[] {from, out.length() - 1});
+        if (empty) return;
         for (Raw r : nested) raw(r, depth + 1);
         Set<String> slots = new java.util.LinkedHashSet<>();
         Catalog.Type t = Catalog.get(e.type);
@@ -132,7 +143,12 @@ public final class FxmlWriter {
             for (Element c : kids) element(c, depth + 2);
             indent(depth + 1).append("</").append(s).append(">\n");
         }
+        if (!design) notes(e.tail, depth + 1);
         indent(depth).append("</").append(tag).append(">\n");
+    }
+
+    private void notes(List<String> all, int depth) {
+        for (String n : all) indent(depth).append("<!--").append(n).append("-->\n");
     }
 
     private void attribute(Map<String, String> attrs, String k, String v) {

@@ -32,6 +32,13 @@ public final class Structure extends StackPane {
     private Row over;
     private String where;
     private boolean collapse;
+    /** Unter dem Quellcode: was daran nicht stimmt. */
+    private final Label wrong = new Label();
+    private final VBox code = new VBox(source, wrong);
+    private final javafx.animation.PauseTransition calm = new javafx.animation.PauseTransition(javafx.util.Duration.millis(350));
+    /** True, während der Editor den Quellcode setzt und niemand tippt. */
+    private boolean writing;
+    private boolean typed, broken;
 
     public Structure(Studio studio) {
         this.studio = studio;
@@ -39,16 +46,36 @@ public final class Structure extends StackPane {
         scroll.getStyleClass().add("s-scroll");
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        source.setEditable(false);
         source.getStyleClass().add("source");
         source.setAccessibleText("FXML-Quelltext");
-        source.setVisible(false);
+        VBox.setVgrow(source, Priority.ALWAYS);
+        code.setVisible(false);
+        wrong.getStyleClass().add("source-note");
+        wrong.setWrapText(true);
+        wrong.setMaxWidth(Double.MAX_VALUE);
+        VBox.setMargin(wrong, new javafx.geometry.Insets(6, 8, 2, 8));
+        wrong.setMinHeight(Region.USE_PREF_SIZE);
+        wrong.setVisible(false);
+        wrong.setManaged(false);
+        wrong.setOnMouseClicked(m -> toLine());
+        calm.setOnFinished(e -> flush());
+        source.textProperty().addListener(o -> {
+            if (writing) return;
+            typed = true;
+            calm.playFromStart();
+        });
+        source.focusedProperty().addListener((o, was, is) -> {
+            // Wechselt nur das Programmfenster, bleibt der Text samt Schreibmarke, wie er ist.
+            if (is || getScene() == null || getScene().getFocusOwner() == source) return;
+            flush();
+            if (!broken) write();
+        });
         css.getStyleClass().add("source");
         css.setAccessibleText("Gemeinsame CSS-Datei");
         css.setPromptText("Noch keine gemeinsamen Stile.\n\nHier kannst du CSS auch von Hand schreiben, es wirkt sofort in allen Fenstern:\n\n.button:hover {\n    -fx-background-color: #1f6feb;\n}");
         css.setVisible(false);
-        css.textProperty().addListener(o -> typed());
-        getChildren().addAll(scroll, source, css);
+        css.textProperty().addListener(o -> typedCss());
+        getChildren().addAll(scroll, code, css);
         studio.onDocument(this::rebuild);
         studio.onSelection(this::mark);
         rebuild();
@@ -57,13 +84,17 @@ public final class Structure extends StackPane {
     /** Zeigt die Gliederung, das FXML oder die gemeinsame CSS-Datei. */
     public void show(View v) {
         scroll.setVisible(v == View.TREE);
-        source.setVisible(v == View.SOURCE);
+        if (v != View.SOURCE && code.isVisible()) flush();
+        code.setVisible(v == View.SOURCE);
         css.setVisible(v == View.CSS);
-        if (v == View.SOURCE) source.setText(FxmlWriter.export(studio.doc()));
+        if (v == View.SOURCE) {
+            write();
+            point();
+        }
         if (v == View.CSS) css.setText(studio.doc().sheet.text);
     }
 
-    private void typed() {
+    private void typedCss() {
         String now = css.getText();
         if (!css.isVisible() || now.equals(studio.doc().sheet.text)) return;
         studio.shared("css", () -> studio.doc().sheet.text = now);
@@ -75,10 +106,9 @@ public final class Structure extends StackPane {
         list.clear();
         add(studio.doc().root, 0);
         scroll.setVvalue(v);
-        if (source.isVisible()) {
-            double top = source.getScrollTop();
-            source.setText(FxmlWriter.export(studio.doc()));
-            source.setScrollTop(top);
+        if (code.isVisible() && !typed) {
+            if (broken) studio.say("Der fehlerhafte Quellcode ist durch den Entwurf ersetzt.");
+            write();
         }
         if (css.isVisible() && !css.getText().equals(studio.doc().sheet.text)) {
             double top = css.getScrollTop();
@@ -86,6 +116,77 @@ public final class Structure extends StackPane {
             css.setScrollTop(top);
         }
         mark();
+    }
+
+    /** Übernimmt getippten Quellcode sofort, etwa vor dem Speichern. False heißt: Er hat noch einen Fehler. */
+    public boolean flush() {
+        calm.stop();
+        if (typed) {
+            // Solange der Text noch der eigene ist, schreibt der Editor ihn nicht um.
+            String problem = studio.source(source.getText());
+            typed = false;
+            tell(problem);
+        }
+        return !broken;
+    }
+
+    /** True, wenn Strg Z im Quellcode nichts mehr zurücknehmen kann und deshalb für den Entwurf gilt. */
+    public boolean untouched() {
+        return source.isFocused() && !source.isUndoable();
+    }
+
+    private void tell(String problem) {
+        broken = problem != null;
+        String hint = problem;
+        if (hint == null) {
+            java.util.Set<String> foreign = new java.util.LinkedHashSet<>();
+            studio.doc().root.walk(e -> {
+                if (!e.type.contains(":") && studio.doc().resolve(e.type) == null) foreign.add(e.type);
+            });
+            if (!foreign.isEmpty()) hint = "Unbekannt: " + String.join(", ", foreign) + ". Prüfe die Schreibweise, oder es ist eine eigene Klasse.";
+        }
+        wrong.setText(broken ? hint + "\nBis das stimmt, zeigt das Fenster den letzten gültigen Stand." : hint);
+        wrong.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("fehler"), broken);
+        wrong.setVisible(hint != null);
+        wrong.setManaged(hint != null);
+    }
+
+    /** Zeigt den Entwurf als Quellcode. Schreibmarke und Ausschnitt bleiben, wo sie waren. */
+    private void write() {
+        String now = FxmlWriter.export(studio.doc());
+        if (!now.equals(source.getText())) {
+            double top = source.getScrollTop();
+            int at = source.getCaretPosition();
+            writing = true;
+            source.setText(now);
+            writing = false;
+            source.positionCaret(Math.min(at, now.length()));
+            source.setScrollTop(top);
+            source.setScrollLeft(0);
+        }
+        typed = false;
+        tell(null);
+    }
+
+    /** Markiert im Quellcode die Zeile des gewählten Elements. */
+    private void point() {
+        Element e = studio.selected();
+        if (!code.isVisible() || source.isFocused() || typed || broken || e == null) return;
+        int[] p = FxmlWriter.place(studio.doc(), e);
+        if (p != null) javafx.application.Platform.runLater(() -> {
+            if (p[1] <= source.getLength() && !source.isFocused()) source.selectRange(p[1], p[0]);
+        });
+    }
+
+    /** Springt zu der Zeile, die in der Fehlermeldung steht. */
+    private void toLine() {
+        var m = java.util.regex.Pattern.compile("^Zeile (\\d+)").matcher(wrong.getText());
+        if (!m.find()) return;
+        String[] lines = source.getText().split("\n", -1);
+        int from = 0, n = Math.min(Integer.parseInt(m.group(1)), lines.length);
+        for (int i = 0; i < n - 1; i++) from += lines[i].length() + 1;
+        source.requestFocus();
+        source.selectRange(from + lines[n - 1].length(), from);
     }
 
     private void add(Element e, int depth) {
@@ -101,6 +202,7 @@ public final class Structure extends StackPane {
             r.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("chosen"), on);
             if (on && r.element == studio.selected()) javafx.application.Platform.runLater(() -> bringIntoView(r));
         }
+        point();
     }
 
     private void bringIntoView(Row r) {

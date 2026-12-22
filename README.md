@@ -13,6 +13,20 @@ Die Leinwand zeigt keine Nachbildung: Jede Änderung wird als FXML geschrieben u
 - Der Knopf mit Sonne oder Mond wechselt zwischen heller und dunkler Oberfläche.
 - Doppelklick ändert Text direkt. F5 öffnet eine Vorschau zum Ausprobieren.
 
+### Quellcode und Import
+
+Der Reiter „FXML“ ist bearbeitbar: Beim Tippen oder Einfügen zieht das Fenster gleich nach. Solange etwas nicht stimmt, steht der Grund darunter und das Fenster zeigt den letzten gültigen Stand. Ein Klick auf die Meldung springt zur Zeile. Verlässt du das Feld, ordnet der Editor Einzüge und Attribute.
+
+„Öffnen“ lädt eine FXML-Datei mit den übrigen Fenstern und der CSS-Datei ihres Ordners. Das Plus bei „Fenster“ bietet „FXML-Dateien importieren“: Das holt Kopien ins offene Projekt. Bringen sie eigene CSS-Dateien mit, behalten sie ihr Aussehen, und der Export legt CSS und Bilder dazu.
+
+### Eingaben prüfen und Dialoge
+
+Unter „Verhalten“ bekommt ein Feld Regeln: Pflichtfeld, Zahl, E-Mail oder eine Mindestlänge. Geprüft wird beim Klick auf die Knöpfe, die du dort ankreuzt. Falsche Felder werden rot umrandet, beim ersten steht, was fehlt.
+
+„Beim Klick“ legt fest, was ein Knopf, Verweis, Menüpunkt oder Text tut: Fenster wechseln, Fenster als Dialog öffnen, Meldung zeigen, Rückfrage stellen oder das Fenster schließen. F5 probiert alles aus. Der Export schreibt denselben Ablauf in die Controller. In Methoden mit eigenem Code ergänzt er nur den Aufruf der Prüfung und nennt die Methoden, in denen du die Aktion selbst einträgst.
+
+Regeln und Aktionen stehen lesbar als `userData` im FXML, etwa `Pflichtfeld; E-Mail` oder `Dialog: Kunde.fxml`.
+
 ### Mehrere Elemente
 
 Strg und Klick nimmt Elemente zur Auswahl dazu, ebenso ein Rahmen, der vom Hintergrund aus aufgezogen wird. Die Auswahl lässt sich zusammen verschieben, ausrichten, mit gleichen Abständen verteilen, einfärben und in einen Behälter legen.
@@ -46,7 +60,7 @@ Unter „Aussehen“ gilt eine Änderung für das eine Element, für alle seiner
 
 ### Mehrere Fenster
 
-Ein Projekt ist ein Ordner: Jede FXML-Datei darin ist ein Fenster. Das Plus links legt ein weiteres an. Unter „Verhalten“ bekommt ein Knopf ein Zielfenster; in der Vorschau führt ein Klick dorthin. Der Verweis steht als `userData` im FXML und stört beim Laden nicht. Hat der Knopf auch eine Methode, enthält das kopierte Controller-Gerüst den Code zum Wechseln.
+Ein Projekt ist ein Ordner: Jede FXML-Datei darin ist ein Fenster. Das Plus links legt ein weiteres an.
 
 ### Eigene Bausteine
 
@@ -56,7 +70,7 @@ Ein Projekt ist ein Ordner: Jede FXML-Datei darin ist ein Fenster. Das Plus link
 
 Ungespeicherte Änderungen werden laufend in `%APPDATA%\JavaFX Designer\sicherung` festgehalten, nie in deinen Dateien. Nach einem Absturz bietet die Startseite den letzten Stand an.
 
-Vorhandene FXML-Dateien lassen sich öffnen. Eigene Klassen erscheinen als Platzhalter, werden beim Bearbeiten nie ausgeführt und bleiben in der Datei erhalten. XML-Kommentare gehen beim Speichern verloren.
+Vorhandene FXML-Dateien lassen sich öffnen. Eigene Klassen erscheinen als Platzhalter, werden beim Bearbeiten nie ausgeführt und bleiben in der Datei erhalten. XML-Kommentare bleiben stehen, nur solche innerhalb von Angaben wie `<padding>` gehen verloren.
 
 ## Bauen
 

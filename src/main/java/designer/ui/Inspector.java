@@ -4,7 +4,9 @@ import designer.Blocks;
 import designer.Exporter;
 import designer.Studio;
 import designer.Styles;
+import designer.model.Action;
 import designer.model.Catalog;
+import designer.model.Checks;
 import designer.model.Charts;
 import designer.model.ControllerWriter;
 import designer.model.Css;
@@ -66,9 +68,6 @@ public final class Inspector extends StackPane {
             Map.entry("MenuButton", "Alle Menüknöpfe"), Map.entry("TabPane", "Alle Reiter"), Map.entry("ToolBar", "Alle Werkzeugleisten"),
             Map.entry("ScrollPane", "Alle Rollbereiche"), Map.entry("TitledPane", "Alle Aufklappbaren"), Map.entry("ProgressBar", "Alle Fortschrittsbalken"),
             Map.entry("Slider", "Alle Regler"), Map.entry("Separator", "Alle Trennlinien"));
-    /** Elemente, die im fertigen Programm sinnvoll ein anderes Fenster öffnen. */
-    private static final Set<String> OPENS = Set.of("Button", "ToggleButton", "Hyperlink", "MenuItem", "Label", "Text", "ImageView");
-
     private final Studio studio;
     private final Canvas canvas;
     private final Blocks blocks;
@@ -395,7 +394,8 @@ public final class Inspector extends StackPane {
         if (Catalog.kindOf(e) == Catalog.Kind.NODE) {
             behave.getChildren().add(bool(e, "visible", "Sichtbar"));
         }
-        if (OPENS.contains(e.type)) opens(e);
+        if (Checks.FIELDS.contains(e.type)) checks(e);
+        if (Action.TYPES.contains(e.type)) action(e);
         attributes(e);
     }
 
@@ -456,28 +456,131 @@ public final class Inspector extends StackPane {
         return h;
     }
 
-    private void opens(Element e) {
-        VBox s = section("Öffnet Fenster");
-        List<Doc> others = studio.windows().stream().filter(d -> d != studio.doc()).toList();
-        if (others.isEmpty()) {
-            s.getChildren().add(note("Lege links ein zweites Fenster an, dann kann dieses Element es in der Vorschau öffnen."));
-            return;
+    // ---------------------------------------------------------------- Eingaben prüfen
+
+    private void checks(Element e) {
+        VBox s = section("Eingabe prüfen");
+        Supplier<Checks.Rule> now = () -> Checks.of(e) == null ? new Checks.Rule(false, Checks.Content.ANY, 0) : Checks.of(e);
+        s.getChildren().add(check(e.type.equals("CheckBox") ? "Muss angekreuzt sein" : "Pflichtfeld", () -> now.get().required(), v -> rule(e, new Checks.Rule(v, now.get().content(), now.get().min()))));
+        if (Checks.TEXTS.contains(e.type)) {
+            if (!e.type.equals("PasswordField")) {
+                s.getChildren().add(segments("Erlaubt ist", List.of("ANY", "NUMBER", "MAIL"), List.of("Alles", "Zahl", "E-Mail"), () -> now.get().content().name(),
+                        v -> rule(e, new Checks.Rule(now.get().required(), Checks.Content.valueOf(v), now.get().min()))));
+            }
+            s.getChildren().add(number("Mindestens so viele Zeichen", () -> now.get().min() == 0 ? null : String.valueOf(now.get().min()), () -> "egal",
+                    v -> rule(e, new Checks.Rule(now.get().required(), now.get().content(), v.isEmpty() ? 0 : (int) Math.max(0, Math.min(9999, Double.parseDouble(v)))))));
         }
+        VBox when = new VBox(6);
+        List<Element> buttons = new ArrayList<>();
+        studio.doc().root.walk(x -> {
+            if (x.type.equals("Button")) buttons.add(x);
+        });
+        if (buttons.isEmpty()) when.getChildren().add(note("Geprüft wird beim Klick auf einen Knopf. In diesem Fenster gibt es noch keinen."));
+        else {
+            Label l = new Label("Prüfen beim Klick auf");
+            l.getStyleClass().add("field-label");
+            when.getChildren().add(l);
+            for (Element b : buttons.subList(0, Math.min(8, buttons.size()))) when.getChildren().add(check(b.get("text") == null ? b.type : FxmlWriter.plain(b.get("text")), () -> Action.of(b).check(), v -> guard(b, v)));
+        }
+        refreshers.add(() -> {
+            when.setVisible(Checks.of(e) != null);
+            when.setManaged(Checks.of(e) != null);
+        });
+        s.getChildren().add(when);
+    }
+
+    /** Setzt die Regel und alles, was sie zum Wirken braucht: Name im Code, Controller und einen Knopf, der prüft. */
+    private void rule(Element e, Checks.Rule r) {
+        Doc d = studio.doc();
+        List<Element> buttons = new ArrayList<>();
+        boolean[] guarded = {false};
+        d.root.walk(x -> {
+            if (x.type.equals("Button")) buttons.add(x);
+            guarded[0] |= Action.of(x).check();
+        });
+        Element send = guarded[0] || r.isEmpty() ? null : buttons.size() == 1 ? buttons.get(0) : buttons.stream().filter(b -> "true".equals(b.get("defaultButton"))).findFirst().orElse(null);
+        if (!studio.edit(null, () -> {
+            Checks.set(e, r);
+            if (!r.isEmpty() && e.get("fx:id") == null) e.set("fx:id", ControllerWriter.fieldName(d, e));
+            if (send != null) {
+                Action a = Action.of(send);
+                act(send, new Action(true, a.kind(), a.text()));
+            }
+        })) return;
+        if (send != null) studio.say("Geprüft wird beim Klick auf „" + FxmlWriter.plain(send.get("text") == null ? "Knopf" : send.get("text")) + "“. F5 probiert es aus.");
+    }
+
+    private void guard(Element button, boolean on) {
+        Action a = Action.of(button);
+        studio.edit(null, () -> act(button, new Action(on, a.kind(), a.text())));
+    }
+
+    // ---------------------------------------------------------------- Aktion beim Klick
+
+    /** Trägt die Aktion ein und sorgt dafür, dass sie im Programm eine Methode und einen Controller hat. */
+    private void act(Element e, Action a) {
+        Doc d = studio.doc();
+        a.to(e);
+        if (a.kind() == Action.Kind.NONE && !a.check()) return;
+        if (e.get(Action.event(e)) == null) e.set(Action.event(e), "#" + ControllerWriter.methodName(d, e));
+        if (!d.fxRoot && d.controller == null) d.controller = ControllerWriter.className(d);
+    }
+
+    private void action(Element e) {
+        VBox s = section("Beim Klick");
+        Node guard = check("Vorher Eingaben prüfen", () -> Action.of(e).check(), v -> guard(e, v));
+        refreshers.add(() -> {
+            boolean any = Action.of(e).check() || !Checks.in(studio.doc()).isEmpty();
+            guard.setVisible(any);
+            guard.setManaged(any);
+        });
+        List<Doc> others = studio.windows().stream().filter(d -> d != studio.doc() && !d.fxRoot).toList();
         VBox list = new VBox(2);
         list.getStyleClass().add("choices");
-        list.getChildren().add(choice("Keines", () -> target(e) == null, () -> studio.setAttr(e, Studio.LINK, null)));
-        for (Doc d : others) list.getChildren().add(choice(d.title.replaceFirst("(?i)\\.fxml$", ""), () -> target(e) == d, () -> studio.setAttr(e, Studio.LINK, d.title)));
-        s.getChildren().add(list);
+        list.getChildren().addAll(kind(e, "Nichts Weiteres", Action.Kind.NONE, others), kind(e, "Fenster wechseln", Action.Kind.WINDOW, others), kind(e, "Fenster als Dialog öffnen", Action.Kind.DIALOG, others),
+                kind(e, "Meldung zeigen", Action.Kind.INFO, others), kind(e, "Rückfrage stellen", Action.Kind.QUESTION, others), kind(e, "Dieses Fenster schließen", Action.Kind.CLOSE, others));
+        s.getChildren().addAll(guard, list);
+
+        VBox windows = new VBox(8), names = new VBox(2);
+        names.getStyleClass().add("choices");
+        for (Doc d : others) names.getChildren().add(choice(d.title.replaceFirst("(?i)\\.fxml$", ""), () -> target(e) == d, () -> studio.edit(null, () -> act(e, new Action(Action.of(e).check(), Action.of(e).kind(), d.title)))));
         Button go = button("Dieses Fenster bearbeiten", () -> studio.show(target(e)));
+        Label which = new Label("Welches Fenster");
+        which.getStyleClass().add("field-label");
+        windows.getChildren().addAll(which, names, go);
+
+        VBox message = new VBox(8);
+        Node art = segments("Art", List.of("INFO", "WARNING", "ERROR"), List.of("Hinweis", "Warnung", "Fehler"), () -> Action.of(e).kind().name(),
+                v -> studio.edit(null, () -> act(e, new Action(Action.of(e).check(), Action.Kind.valueOf(v), Action.of(e).text()))));
+        message.getChildren().addAll(art, area("Text", () -> Action.of(e).text(), v -> studio.edit(e.uid + "aktion", () -> act(e, new Action(Action.of(e).check(), Action.of(e).kind(), v)))));
         refreshers.add(() -> {
-            go.setVisible(target(e) != null);
-            go.setManaged(target(e) != null);
+            Action a = Action.of(e);
+            windows.setVisible(a.opens());
+            windows.setManaged(a.opens());
+            go.setDisable(target(e) == null);
+            message.setVisible(a.tells());
+            message.setManaged(a.tells());
+            art.setVisible(a.kind() != Action.Kind.QUESTION);
+            art.setManaged(a.kind() != Action.Kind.QUESTION);
         });
-        s.getChildren().add(go);
+        s.getChildren().addAll(windows, message);
+    }
+
+    private Button kind(Element e, String name, Action.Kind k, List<Doc> others) {
+        return choice(name, () -> Action.of(e).kind() == k || k == Action.Kind.INFO && Action.of(e).tells() && Action.of(e).kind() != Action.Kind.QUESTION, () -> {
+            Action a = Action.of(e);
+            boolean opens = k == Action.Kind.WINDOW || k == Action.Kind.DIALOG;
+            if (opens && others.isEmpty()) {
+                studio.say("Lege zuerst links mit dem Plus ein zweites Fenster an.");
+                return;
+            }
+            String text = opens ? a.opens() ? a.text() : others.get(0).title : k == Action.Kind.INFO ? a.tells() ? a.text() : "Gespeichert." : k == Action.Kind.QUESTION ? a.tells() ? a.text() : "Wirklich fortfahren?" : "";
+            studio.edit(null, () -> act(e, new Action(a.check(), k, text)));
+        });
     }
 
     private Doc target(Element e) {
-        return e.get(Studio.LINK) == null ? null : studio.window(e.get(Studio.LINK));
+        return Action.of(e).opens() ? studio.window(Action.of(e).text()) : null;
     }
 
     private Button choice(String text, Supplier<Boolean> on, Runnable r) {

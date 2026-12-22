@@ -61,7 +61,8 @@ public final class Shell extends Pane {
             new Template("leer", "Leeres Fenster", "Frei mit Ankern, 960 × 640"),
             new Template("anmeldung", "Anmeldung", "Zwei Hälften, Formular rechts"),
             new Template("verwaltung", "Liste und Details", "Tabelle, Formular, Statuszeile"),
-            new Template("einstellungen", "Einstellungen", "Bereiche links, Optionen rechts"));
+            new Template("einstellungen", "Einstellungen", "Bereiche links, Optionen rechts"),
+            new Template("dialog", "Dialog", "Klein, mit geprüften Feldern"));
 
     private final Stage stage;
     private final Studio studio;
@@ -79,10 +80,11 @@ public final class Shell extends Pane {
     private final PauseTransition toastTimer = new PauseTransition(Duration.seconds(5));
     private final Pane ghosts = new Pane();
     private final Preferences prefs = Preferences.userNodeForPackage(Shell.class);
-    private Stage preview;
+    private final Preview preview;
     private boolean sheetOpen, inspectorOpen;
     private Button undo, redo, zoomFit, adopt, themeButton, play, export, zoomOut, zoomIn;
     private boolean offerSize;
+    private static final String BROKEN = "Der Quellcode links hat noch einen Fehler. Hier zählt der letzte gültige Stand.";
     /** True, solange die Startseite ein weiteres Fenster für dieses Projekt anbietet statt eines neuen Projekts. */
     private boolean adding;
     private final Blocks blocks = new Blocks();
@@ -97,6 +99,7 @@ public final class Shell extends Pane {
     public Shell(Stage stage, Studio studio) {
         this.stage = stage;
         this.studio = studio;
+        preview = new Preview(studio, stage);
         String css = Shell.class.getResource("/designer/studio.css").toExternalForm();
         canvas = new Canvas(studio, css);
         structure = new Structure(studio);
@@ -165,6 +168,7 @@ public final class Shell extends Pane {
 
     private final class BorderlessSheet extends VBox {
         private final List<Button> all = new ArrayList<>();
+        private boolean wide;
 
         BorderlessSheet() {
             getStyleClass().add("sheet");
@@ -205,12 +209,19 @@ public final class Shell extends Pane {
             getChildren().addAll(file, top, list, tabs, pages);
         }
 
+        /** Quellcode braucht längere Zeilen als eine Liste. */
+        boolean wide() {
+            return structure.isVisible() && wide;
+        }
+
         /** 0 zeigt die Bausteine, danach folgen die Ansichten der Gliederung. */
         void show(int page) {
             all.forEach(b -> b.pseudoClassStateChanged(CHOSEN, b == all.get(page)));
             tray.setVisible(page == 0);
             structure.setVisible(page > 0);
+            wide = page > 1;
             if (page > 0) structure.show(Structure.View.values()[page - 1]);
+            Shell.this.requestLayout();
         }
     }
 
@@ -351,6 +362,7 @@ public final class Shell extends Pane {
         double w = getWidth(), h = getHeight();
         boolean narrow = narrow(), low = h < 660;
         double m = 10, sheetW = Math.max(264, Math.min(340, w * 0.21)), inspectorW = Math.max(268, Math.min(320, w * 0.2));
+        if (sheet.wide()) sheetW = narrow ? Math.min(560, w - 2 * m) : Math.max(sheetW, Math.min(600, w * 0.36));
         tray.setCompact(h < 760);
         gallery.setCompact(low);
         boolean showSheet = !narrow || sheetOpen, showInspector = !narrow || inspectorOpen;
@@ -433,7 +445,7 @@ public final class Shell extends Pane {
         else if (c == KeyCode.F5) preview();
         else if (mod && c == KeyCode.TAB) nextWindow(e.isShiftDown() ? -1 : 1);
         else if (mod && c == KeyCode.DIGIT0) canvas.fit();
-        else if (typing) used = false;
+        else if (typing && !(structure.untouched() && mod && (c == KeyCode.Z || c == KeyCode.Y))) used = false;
         else if (mod && (c == KeyCode.Y || c == KeyCode.Z && e.isShiftDown())) studio.redo();
         else if (mod && c == KeyCode.Z) studio.undo();
         else if (mod && c == KeyCode.C && !(getScene().getFocusOwner() instanceof TextInputControl)) studio.copy();
@@ -485,6 +497,7 @@ public final class Shell extends Pane {
     private boolean save(boolean choose) {
         // Eine Eingabe, die gerade im Feld steht, gehört mit in die Datei.
         canvas.requestFocus();
+        structure.flush();
         Path file = studio.doc().file;
         Path folder = studio.folder();
         boolean asked = choose || folder == null;
@@ -504,6 +517,7 @@ public final class Shell extends Pane {
             studio.save(file);
             prefs.put("folder", file.toAbsolutePath().getParent().toString());
             say(needsController() ? "Gespeichert. Damit die Methoden laufen, kreuze rechts beim Fenster „Controller“ an." : studio.windows().size() > 1 ? "Alle Fenster gespeichert in " + file.toAbsolutePath().getParent() : "Gespeichert: " + file.toAbsolutePath());
+            if (!structure.flush()) say("Gespeichert ist der letzte gültige Stand. Der Quellcode links hat noch einen Fehler.");
             keepBackup();
             return true;
         } catch (IOException e) {
@@ -592,6 +606,7 @@ public final class Shell extends Pane {
         // Eine Eingabe, die gerade im Feld steht, gehört mit in den Export.
         canvas.requestFocus();
         toast.setVisible(false);
+        if (!structure.flush()) say(BROKEN);
         exports.open();
     }
 
@@ -609,6 +624,7 @@ public final class Shell extends Pane {
             if (!r.missing().isEmpty()) m.append(" Nicht gefunden und deshalb nicht dabei: ").append(String.join(", ", r.missing())).append('.');
             if (o.project() && !r.foreign().isEmpty()) m.append(" Diese eigenen Klassen musst du selbst dazulegen: ").append(String.join(", ", r.foreign())).append('.');
             if (r.written().stream().noneMatch(f -> f.endsWith(".java")) && r.kept().stream().anyMatch(f -> f.endsWith("Controller.java"))) m.append(" Dein Java-Code blieb unverändert.");
+            if (!r.open().isEmpty()) m.append(" In diesen Methoden steht schon eigener Code, die gewählte Aktion trägst du dort selbst ein: ").append(String.join(", ", r.open())).append('.');
             say(m.toString());
         } catch (IOException e) {
             say("Der Export ging nicht: " + e.getMessage());
@@ -640,6 +656,23 @@ public final class Shell extends Pane {
         if (f != null) open(f);
     }
 
+    private void chooseImport() {
+        FileChooser c = chooser();
+        c.setTitle("Vorhandene Fenster importieren");
+        List<File> f = c.showOpenMultipleDialog(stage);
+        if (f != null) bring(f.stream().map(File::toPath).toList());
+    }
+
+    /** Holt vorhandene FXML-Dateien als Kopie ins Projekt. */
+    public void bring(List<Path> files) {
+        int before = studio.windows().size();
+        List<String> skipped = Project.bring(files, studio);
+        int n = studio.windows().size() - before;
+        if (n > 0) showStart(false);
+        String ok = n == 0 ? "" : n == 1 ? "Ein Fenster importiert. " : n + " Fenster importiert. ";
+        say(ok + (skipped.isEmpty() ? "Die Ausgangsdateien bleiben, wie sie sind." : "Nicht übernommen: " + String.join("; ", skipped)));
+    }
+
     public void open(File f) {
         try {
             List<String> skipped = Project.open(f.toPath(), studio);
@@ -658,44 +691,11 @@ public final class Shell extends Pane {
     // ---------------------------------------------------------------- Vorschau
 
     private void preview() {
+        if (!structure.flush()) say(BROKEN);
         try {
-            if (preview == null) {
-                preview = new Stage();
-                preview.initOwner(stage);
-            }
-            preview.setScene(scene(studio.doc(), canvas.testWidthProperty().get(), canvas.testHeightProperty().get()));
-            preview.setTitle("Vorschau: " + studio.doc().name());
-            preview.sizeToScene();
-            preview.show();
-            preview.toFront();
+            preview.show(studio.doc(), canvas.testWidthProperty().get(), canvas.testHeightProperty().get());
         } catch (IOException e) {
             say("Vorschau ging nicht: " + e.getMessage());
-        }
-    }
-
-    /** Ein Fenster zum Ausprobieren; Elemente mit Ziel führen zum nächsten. */
-    private Scene scene(Doc d, double w, double h) throws IOException {
-        Rendered r = Rendered.of(d);
-        d.root.walk(e -> {
-            Doc to = e.get(Studio.LINK) == null ? null : studio.window(e.get(Studio.LINK));
-            if (to == null) return;
-            // Erst nach dem Klick wechseln, sonst verschwindet das Fenster mitten in dessen Verarbeitung.
-            Runnable go = () -> javafx.application.Platform.runLater(() -> go(to));
-            Object o = r.object(e);
-            if (o instanceof javafx.scene.control.ButtonBase b) b.setOnAction(a -> go.run());
-            else if (o instanceof javafx.scene.control.MenuItem m) m.setOnAction(a -> go.run());
-            else if (o instanceof Node n) n.setOnMouseClicked(m -> go.run());
-        });
-        return new Scene(r.root, w, h);
-    }
-
-    private void go(Doc to) {
-        try {
-            preview.setScene(scene(to, to.width(), to.height()));
-            preview.setTitle("Vorschau: " + to.name());
-            preview.sizeToScene();
-        } catch (IOException e) {
-            say("„" + to.name() + "“ lässt sich nicht zeigen: " + e.getMessage());
         }
     }
 
@@ -731,7 +731,7 @@ public final class Shell extends Pane {
         Label head = new Label(adding ? "Weiteres Fenster" : "Neues Projekt");
         head.getStyleClass().add("start-head");
         double room = Math.min(1240, Math.max(620, (getWidth() > 0 ? getWidth() : stage.getScene().getWidth()) - 112));
-        int perRow = room > 1000 ? 4 : 2;
+        int perRow = room > 1000 ? 5 : 3;
         double cardWidth = Math.floor((room - 20 * (perRow - 1) - 12) / perRow);
         FlowPane cards = new FlowPane();
         cards.getStyleClass().add("start-cards");
@@ -760,7 +760,7 @@ public final class Shell extends Pane {
         cards.getChildren().addAll(all);
         Button open = Inspector.button("FXML-Datei öffnen", this::chooseOpen), back = Inspector.button("Zurück zum Entwurf", () -> showStart(false));
         HBox more = new HBox(8, open, back);
-        if (adding) more.getChildren().remove(open);
+        if (adding) more.getChildren().set(0, Inspector.button("FXML-Dateien importieren", this::chooseImport));
         VBox inner = new VBox(head, cards, more);
         if (!adding) for (int i = 0; i < Math.min(3, left.size()); i++) inner.getChildren().add(1 + i, rescue(left.get(i)));
         inner.getStyleClass().add("start-inner");

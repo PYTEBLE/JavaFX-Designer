@@ -19,12 +19,14 @@ public final class Element {
             Map.entry("#icon", "graphic"), Map.entry("#data", "data"), Map.entry("#xLabel", "xAxis"), Map.entry("#yLabel", "yAxis"));
     private static int nextUid = 1;
 
-    public final int uid;
+    public int uid;
     public final String type;
     public String slot = "children";
     public final LinkedHashMap<String, String> attrs = new LinkedHashMap<>();
     public final List<Element> children = new ArrayList<>();
     public final List<Raw> raw = new ArrayList<>();
+    /** XML-Kommentare vor diesem Element und solche, die am Ende seines Inhalts stehen. */
+    public final List<String> notes = new ArrayList<>(), tail = new ArrayList<>();
     public Element parent;
 
     public Element(String type) {
@@ -108,6 +110,24 @@ public final class Element {
         for (Element c : children) c.walk(visitor);
     }
 
+    /** Übernimmt die Kennungen aus einer früheren Fassung, soweit sich Elemente wiederfinden. So bleibt die Auswahl beim Tippen im Quellcode stehen. */
+    public void recognize(Element old) {
+        if (!type.equals(old.type)) return;
+        uid = old.uid;
+        List<Element> free = new ArrayList<>(old.children);
+        Element[] match = new Element[children.size()];
+        // Zuerst zählt der Name, dann die Reihenfolge.
+        for (int pass = 0; pass < 2; pass++) for (int i = 0; i < match.length; i++) {
+            Element c = children.get(i);
+            String id = c.get("fx:id");
+            if (match[i] != null || pass == 0 && id == null) continue;
+            boolean named = pass == 0;
+            match[i] = free.stream().filter(o -> o.type.equals(c.type) && (!named || id.equals(o.get("fx:id")))).findFirst().orElse(null);
+            free.remove(match[i]);
+        }
+        for (int i = 0; i < match.length; i++) if (match[i] != null) children.get(i).recognize(match[i]);
+    }
+
     /** Kopie für den Verlauf; die Kennungen bleiben gleich, damit die Auswahl erhalten bleibt. */
     public Element snapshot() {
         return copy(true);
@@ -124,6 +144,10 @@ public final class Element {
         e.attrs.putAll(attrs);
         if (!same) e.attrs.remove("fx:id");
         e.raw.addAll(raw);
+        if (same) {
+            e.notes.addAll(notes);
+            e.tail.addAll(tail);
+        }
         for (Element c : children) {
             Element k = c.copy(same);
             k.parent = e;

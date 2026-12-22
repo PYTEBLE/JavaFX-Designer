@@ -1,5 +1,6 @@
 package designer;
 
+import designer.model.Action;
 import designer.model.Catalog;
 import designer.model.Css;
 import designer.model.Doc;
@@ -32,7 +33,22 @@ import javafx.geometry.Bounds;
 /** Der Zustand des Editors: Projekt, Auswahl, Verlauf. Alle Änderungen laufen über {@link #edit}. */
 public final class Studio {
     /** Eingefrorener Stand eines Fensters. Der Text gehört dazu, damit Vergleiche nicht jedes Mal neu schreiben. */
-    private record Page(Doc doc, Element root, String controller, String title, String text) {}
+    private record Page(Doc doc, Element root, String controller, String title, Head head, String text) {}
+
+    /** Was im Quellcode über dem ersten Element steht. */
+    private record Head(boolean fxRoot, List<String> imports, List<String> instructions) {
+        static Head of(Doc d) {
+            return new Head(d.fxRoot, List.copyOf(d.imports), List.copyOf(d.instructions));
+        }
+
+        void to(Doc d) {
+            d.fxRoot = fxRoot;
+            d.imports.clear();
+            d.imports.addAll(imports);
+            d.instructions.clear();
+            d.instructions.addAll(instructions);
+        }
+    }
 
     private record State(List<Page> pages, Doc active, String css, List<Integer> selection) {}
 
@@ -167,6 +183,26 @@ public final class Studio {
         }, true)) fireSelection();
     }
 
+    /** Holt fremde Fenster dazu, als ein Schritt. Wer eigene Stilvorlagen mitbringt, behält sein Aussehen. */
+    public void bring(List<Doc> all) {
+        if (all.isEmpty()) return;
+        if (change(null, () -> {
+            boolean styled = windows.stream().anyMatch(w -> doc.sheet.isUsedBy(w.root));
+            Sheet sheet = doc.sheet;
+            for (Doc d : all) {
+                String was = d.title;
+                d.sheet = sheet;
+                d.title = freeTitle(d.title);
+                // Verweise der neuen Fenster untereinander ziehen mit, wenn einer der Namen schon vergeben war.
+                if (!was.equals(d.title)) for (Doc o : all) o.root.walk(e -> Action.retarget(e, was, d.title));
+                if (styled && Sheet.references(d.root).isEmpty()) sheet.attach(d.root);
+                windows.add(d);
+            }
+            doc = all.get(0);
+            selection = List.of();
+        }, true)) fireSelection();
+    }
+
     /** Nimmt ein Fenster aus dem Projekt. Eine vorhandene Datei bleibt im Ordner. */
     public void removeWindow(Doc d) {
         if (windows.size() < 2) return;
@@ -205,7 +241,7 @@ public final class Studio {
 
     private void links(String from, String to) {
         for (Doc w : windows) w.root.walk(e -> {
-            if (from.equals(e.get(LINK))) e.set(LINK, to);
+            Action.retarget(e, from, to);
         });
     }
 
@@ -296,14 +332,12 @@ public final class Studio {
     private static Page retitled(Page p, Doc d, String old, String name) {
         Element root = p.root.snapshot();
         root.walk(e -> {
-            if (old.equals(e.get(LINK))) e.set(LINK, name);
+            Action.retarget(e, old, name);
         });
         Doc like = new Doc(root);
         like.controller = p.controller;
-        like.fxRoot = p.doc.fxRoot;
-        like.imports.addAll(p.doc.imports);
-        like.instructions.addAll(p.doc.instructions);
-        return new Page(p.doc, root, p.controller, p.doc == d ? name : p.title, FxmlWriter.export(like));
+        p.head.to(like);
+        return new Page(p.doc, root, p.controller, p.doc == d ? name : p.title, p.head, FxmlWriter.export(like));
     }
 
     private static boolean sameFile(Path a, Path b) throws IOException {
@@ -436,13 +470,40 @@ public final class Studio {
         return true;
     }
 
+    /**
+     * Ersetzt das aktuelle Fenster durch diesen Quellcode. Lässt er sich nicht laden, bleibt das Fenster, wie es ist.
+     *
+     * @return null oder der Grund, warum es nicht ging
+     */
+    public String source(String xml) {
+        Doc next;
+        try {
+            next = FxmlReader.parse(xml);
+            next.file = doc.file;
+            next.sheet = doc.sheet;
+            next.root.recognize(doc.root);
+            if (FxmlWriter.export(next).equals(page(doc).text)) return null;
+            Rendered.of(next);
+        } catch (IOException | RuntimeException e) {
+            return e.getMessage() == null ? "Dieser Quellcode lässt sich nicht laden." : e.getMessage();
+        }
+        List<Integer> chosen = selection.stream().map(e -> e.uid).toList();
+        if (edit("quellcode", () -> {
+            doc.root = next.root;
+            doc.controller = next.controller;
+            Head.of(next).to(doc);
+            pick(chosen.stream().map(u -> doc.root.find(u)).filter(java.util.Objects::nonNull).toList());
+        })) fireSelection();
+        return null;
+    }
+
     /** Beendet das Zusammenfassen, etwa nach dem Loslassen der Maus. */
     public void endGesture() {
         lastKey = null;
     }
 
     private Page page(Doc d) {
-        return frozen.computeIfAbsent(d, x -> new Page(x, x.root.snapshot(), x.controller, x.title, FxmlWriter.export(x)));
+        return frozen.computeIfAbsent(d, x -> new Page(x, x.root.snapshot(), x.controller, x.title, Head.of(x), FxmlWriter.export(x)));
     }
 
     private State state() {
@@ -456,6 +517,7 @@ public final class Studio {
             p.doc.root = p.root.snapshot();
             p.doc.controller = p.controller;
             p.doc.title = p.title;
+            p.head.to(p.doc);
             frozen.put(p.doc, p);
         }
         doc = active;

@@ -50,7 +50,9 @@ public final class FxmlReader {
 
     private Doc document(org.w3c.dom.Document dom) throws IOException {
         NodeList top = dom.getChildNodes();
+        List<String> notes = new ArrayList<>();
         for (int i = 0; i < top.getLength(); i++) {
+            if (top.item(i) instanceof org.w3c.dom.Comment m) notes.add(m.getData());
             if (!(top.item(i) instanceof ProcessingInstruction pi)) continue;
             if (pi.getTarget().equals("import")) doc.imports.add(pi.getData().trim());
             else doc.instructions.add((pi.getTarget() + " " + pi.getData()).trim());
@@ -67,7 +69,7 @@ public final class FxmlReader {
             doc.controller = r.getAttribute("fx:controller");
             r.removeAttribute("fx:controller");
         }
-        doc.root = element(r, type);
+        doc.root = noted(element(r, type), notes);
         return doc;
     }
 
@@ -81,24 +83,38 @@ public final class FxmlReader {
             else e.attrs.put(a.getName(), a.getValue());
         }
         Catalog.Type t = Catalog.get(type);
-        for (org.w3c.dom.Element c : kids(x)) {
+        // Ein Kommentar gehört zum nächsten Element danach.
+        List<String> notes = new ArrayList<>();
+        for (Node at = x.getFirstChild(); at != null; at = at.getNextSibling()) {
+            if (at instanceof org.w3c.dom.Comment m) notes.add(m.getData());
+            if (!(at instanceof org.w3c.dom.Element c)) continue;
             String n = c.getTagName();
             if (t == null) {
                 e.raw.add(raw(c));
             } else if (t.slot(n) != null) {
                 boolean allNodes = kids(c).stream().allMatch(k -> fits(t.slot(n), k.getTagName()));
                 if (allNodes && (t.slot(n).many() || kids(c).size() <= 1)) {
-                    for (var k : kids(c)) e.add(n, element(k, k.getTagName()));
+                    for (Node in = c.getFirstChild(); in != null; in = in.getNextSibling()) {
+                        if (in instanceof org.w3c.dom.Comment m) notes.add(m.getData());
+                        if (in instanceof org.w3c.dom.Element k) e.add(n, noted(element(k, k.getTagName()), notes));
+                    }
                 } else e.raw.add(raw(c));
             } else if (isClass(n) && !t.slots().isEmpty() && !type.equals("BorderPane") && fits(t.slots().get(0), n)) {
-                e.add(t.slots().get(0).name(), element(c, n));
+                e.add(t.slots().get(0).name(), noted(element(c, n), notes));
             } else {
                 nested(e, c);
             }
         }
+        e.tail.addAll(notes);
         Charts.adopt(e);
         String text = ownText(x);
         if (!text.isEmpty() && t != null && t.props().stream().anyMatch(p -> p.key().equals("text"))) e.set("text", text);
+        return e;
+    }
+
+    private static Element noted(Element e, List<String> notes) {
+        e.notes.addAll(notes);
+        notes.clear();
         return e;
     }
 

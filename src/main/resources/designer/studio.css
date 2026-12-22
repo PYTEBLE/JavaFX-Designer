@@ -86,6 +86,8 @@
 .drop-after { -fx-border-color: transparent transparent s-akzent transparent; -fx-border-width: 1 0 2 0; }
 .drop-in { -fx-background-color: s-wahl; }
 .source { -fx-background-color: transparent; -fx-text-fill: s-text; -fx-font-family: "Geist Mono"; -fx-font-size: 12px; -fx-highlight-fill: s-knopf; -fx-highlight-text-fill: white; -fx-padding: 6 6 6 8; }
+.source-note { -fx-text-fill: s-text; -fx-background-color: s-feld; -fx-background-radius: 8; -fx-padding: 8 10 8 10; }
+.source-note:fehler { -fx-background-color: #e5484d2e; -fx-cursor: hand; }
 .source .content, .s-area .content { -fx-background-color: transparent; }
 .source .scroll-pane, .source .viewport, .s-area .scroll-pane, .s-area .viewport { -fx-background-color: transparent; }
 

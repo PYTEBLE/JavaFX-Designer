@@ -60,6 +60,7 @@ public final class Canvas extends Pane {
     private boolean fit = true;
     private double panX, panY;
     private int docIdentity = -1;
+    private double docW, docH;
     private TextField inline;
     private Element inlineFor;
 
@@ -176,10 +177,18 @@ public final class Canvas extends Pane {
         int id = System.identityHashCode(studio.doc());
         if (id != docIdentity) {
             docIdentity = id;
+            docW = studio.doc().width();
+            docH = studio.doc().height();
             fit = true;
             panX = panY = 0;
             testWidth.set(studio.doc().width());
             testHeight.set(studio.doc().height());
+        } else if (docW != studio.doc().width() || docH != studio.doc().height()) {
+            // Eine neue Startgröße, etwa aus dem Quellcode, zeigt sich gleich, außer es wird gerade eine andere getestet.
+            if (testWidth.get() == docW) testWidth.set(studio.doc().width());
+            if (testHeight.get() == docH) testHeight.set(studio.doc().height());
+            docW = studio.doc().width();
+            docH = studio.doc().height();
         }
         resizeFrame();
     }
