@@ -1,13 +1,19 @@
 package designer.ui;
 
+import designer.Blocks;
 import designer.Studio;
 import designer.model.Catalog;
 import designer.model.ControllerWriter;
+import designer.model.Css;
+import designer.model.Doc;
 import designer.model.Element;
 import designer.model.FxmlWriter;
+import designer.model.Sheet;
 import designer.model.Style;
 import java.io.File;
+import java.io.IOException;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,16 +51,36 @@ public final class Inspector extends StackPane {
             Map.entry("NEVER", "Nie"), Map.entry("UNAVAILABLE", "Nie"), Map.entry("SELECTED_TAB", "Aktiver"), Map.entry("ALL_TABS", "Alle"));
     private static final String SHADOW = "dropshadow(gaussian, rgba(0,0,0,0.22), 14, 0, 0, 4)";
 
+    /** So heißen alle Elemente einer Art zusammen. Was hier fehlt, erscheint mit seinem Klassennamen. */
+    private static final Map<String, String> PLURAL = Map.ofEntries(Map.entry("Button", "Alle Knöpfe"), Map.entry("Label", "Alle Beschriftungen"),
+            Map.entry("TextField", "Alle Textfelder"), Map.entry("PasswordField", "Alle Passwortfelder"), Map.entry("TextArea", "Alle mehrzeiligen Felder"),
+            Map.entry("CheckBox", "Alle Häkchen"), Map.entry("RadioButton", "Alle Entweder-oder"), Map.entry("ToggleButton", "Alle Umschalter"),
+            Map.entry("ComboBox", "Alle Ausklapplisten"), Map.entry("ChoiceBox", "Alle Auswahllisten"), Map.entry("DatePicker", "Alle Datumsfelder"),
+            Map.entry("Hyperlink", "Alle Verweise"), Map.entry("Text", "Alle Fließtexte"), Map.entry("TableView", "Alle Tabellen"),
+            Map.entry("ListView", "Alle Listen"), Map.entry("TreeView", "Alle Bäume"), Map.entry("MenuBar", "Alle Menüleisten"),
+            Map.entry("MenuButton", "Alle Menüknöpfe"), Map.entry("TabPane", "Alle Reiter"), Map.entry("ToolBar", "Alle Werkzeugleisten"),
+            Map.entry("ScrollPane", "Alle Rollbereiche"), Map.entry("TitledPane", "Alle Aufklappbaren"), Map.entry("ProgressBar", "Alle Fortschrittsbalken"),
+            Map.entry("Slider", "Alle Regler"), Map.entry("Separator", "Alle Trennlinien"));
+    /** Elemente, die im fertigen Programm sinnvoll ein anderes Fenster öffnen. */
+    private static final Set<String> OPENS = Set.of("Button", "ToggleButton", "Hyperlink", "MenuItem", "Label", "Text", "ImageView");
+
     private final Studio studio;
     private final Canvas canvas;
+    private final Blocks blocks;
     private final VBox body = new VBox();
     private final ScrollPane scroll = new ScrollPane(body);
     /** Neue Felder melden sich hier an; für die Attributliste zeigt die Variable kurz auf deren eigene Liste. */
     private List<Runnable> refreshers = new ArrayList<>();
     private boolean refreshing;
     private String structureKey = "";
+    private List<Element> shownFor = List.of();
+    /** Selektor, für den „Aussehen“ gerade gilt; leer heißt: nur dieses Element. */
+    private String scope = "";
+    private String state = "";
+    private String page = "aufbau";
 
-    public Inspector(Studio studio, Canvas canvas) {
+    public Inspector(Studio studio, Canvas canvas, Blocks blocks) {
+        this.blocks = blocks;
         this.studio = studio;
         this.canvas = canvas;
         getStyleClass().add("inspector");
@@ -73,8 +99,13 @@ public final class Inspector extends StackPane {
     }
 
     private String key() {
-        Element e = studio.selected();
-        return e == null ? "doc" + System.identityHashCode(studio.doc()) : e.uid + "/" + (e.parent == null ? "" : e.parent.uid + e.parent.type) + System.identityHashCode(e);
+        StringBuilder k = new StringBuilder();
+        for (Element e : studio.selection()) {
+            k.append(e.uid).append('/').append(e.parent == null ? "" : e.parent.uid + e.parent.type).append(System.identityHashCode(e)).append(e.get("styleClass"));
+        }
+        if (k.isEmpty()) k.append("doc").append(System.identityHashCode(studio.doc()));
+        studio.windows().forEach(d -> k.append('|').append(d.title));
+        return k.toString();
     }
 
     private void refresh() {
@@ -85,23 +116,95 @@ public final class Inspector extends StackPane {
 
     private void rebuild() {
         structureKey = key();
+        List<Element> all = studio.selection();
+        // Wechselt nur etwas am selben Element, bleibt die Stelle stehen, an der gerade gearbeitet wird.
+        boolean same = !all.isEmpty() && ids(all).equals(ids(shownFor));
+        double v = same ? scroll.getVvalue() : 0;
+        if (!same) state = "";
+        shownFor = all;
         refreshers.clear();
         body.getChildren().clear();
-        scroll.setVvalue(0);
-        Element e = studio.selected();
-        if (e == null) document();
-        else element(e);
+        if (all.isEmpty()) document();
+        else if (all.size() == 1) element(all.get(0));
+        else several(all);
         refresh();
+        scroll.layout();
+        scroll.setVvalue(v);
+    }
+
+    private static List<Integer> ids(List<Element> all) {
+        return all.stream().map(e -> e.uid).toList();
+    }
+
+    // ---------------------------------------------------------------- Mehrere Elemente
+
+    private void several(List<Element> all) {
+        title(all.size() + " Elemente", String.join(", ", all.stream().map(e -> e.type).distinct().toList()));
+        VBox s = section("Ausrichten");
+        if (studio.freeTogether()) {
+            HBox lines = new HBox(3), spread = new HBox(3);
+            lines.getChildren().addAll(tool("align-left", "Linke Kanten ausrichten", Studio.Align.LEFT), tool("align-center", "Mitten übereinander", Studio.Align.CENTER),
+                    tool("align-right", "Rechte Kanten ausrichten", Studio.Align.RIGHT), tool("align-top", "Obere Kanten ausrichten", Studio.Align.TOP),
+                    tool("align-middle", "Mitten nebeneinander", Studio.Align.MIDDLE), tool("align-bottom", "Untere Kanten ausrichten", Studio.Align.BOTTOM));
+            spread.getChildren().addAll(tool("spread-x", "Quer gleichmäßig verteilen", Studio.Align.SPREAD_X), tool("spread-y", "Hoch gleichmäßig verteilen", Studio.Align.SPREAD_Y));
+            Label why = new Label("Gleiche Abstände");
+            why.getStyleClass().add("note");
+            spread.getChildren().add(why);
+            spread.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+            spread.setDisable(all.size() < 3);
+            s.getChildren().addAll(lines, spread);
+        } else {
+            s.getChildren().add(note("Ausrichten geht, wenn alle gewählten Elemente im selben freien Behälter liegen. In Reihen, Spalten und Rastern ordnet der Behälter selbst."));
+        }
+        if (all.stream().anyMatch(e -> !Catalog.sizeKeys(e).isEmpty())) {
+            s.getChildren().add(pair(wide(button("Gleich breit", () -> studio.sameSize(true))), wide(button("Gleich hoch", () -> studio.sameSize(false)))));
+        }
+        if (all.stream().allMatch(e -> e.parent == all.get(0).parent && e.slot.equals(all.get(0).slot))) wraps();
+        List<Element> looks = all.stream().filter(e -> styled(e)).toList();
+        if (!looks.isEmpty()) look(looks);
+    }
+
+    private static boolean styled(Element e) {
+        Catalog.Type t = Catalog.get(e.type);
+        return t == null || t.isRegion() || e.type.equals("Text");
+    }
+
+    private Button tool(String icon, String help, Studio.Align how) {
+        Button b = button("", () -> studio.align(how));
+        b.setGraphic(new Icon(icon));
+        b.getStyleClass().add("align");
+        b.setAccessibleText(help);
+        b.setTooltip(new javafx.scene.control.Tooltip(help));
+        return b;
+    }
+
+    private void wraps() {
+        VBox w = section("In einen Behälter legen");
+        w.getChildren().add(pair(wide(button("Untereinander", () -> studio.wrap("VBox"))), wide(button("Nebeneinander", () -> studio.wrap("HBox")))));
+    }
+
+    private static Button wide(Button b) {
+        b.setMaxWidth(Double.MAX_VALUE);
+        return b;
+    }
+
+    private static Label note(String text) {
+        Label l = new Label(text);
+        l.setWrapText(true);
+        l.getStyleClass().add("note");
+        return l;
     }
 
     // ---------------------------------------------------------------- Dokument
 
     private void document() {
         title("Fenster", studio.doc().name());
+        body.getChildren().add(field("Dateiname", () -> studio.doc().title, () -> "", v -> studio.rename(studio.doc(), v)));
         VBox size = section("Startgröße");
         Element root = studio.doc().root;
         size.getChildren().add(pair(number("Breite", () -> root.get("prefWidth"), () -> "960", v -> startSize("prefWidth", v, canvas.testWidthProperty())),
                 number("Höhe", () -> root.get("prefHeight"), () -> "640", v -> startSize("prefHeight", v, canvas.testHeightProperty()))));
+        sharedStyles();
         VBox code = section("Verbindung zum Code");
         code.getChildren().add(field("Controller-Klasse", () -> studio.doc().controller, () -> "etwa app.HauptController", v -> {
             if (!v.isEmpty() && !javax.lang.model.SourceVersion.isName(v)) {
@@ -117,18 +220,114 @@ public final class Inspector extends StackPane {
             studio.say("Die Java-Klasse liegt in der Zwischenablage.");
         }));
         code.getChildren().add(field("CSS-Datei", () -> root.get("stylesheets"), () -> "keine", v -> studio.setAttr(root, "stylesheets", v)));
-        code.getChildren().add(button("CSS-Datei wählen", () -> pick("CSS-Dateien", List.of("*.css"), p -> studio.setAttr(root, "stylesheets", p))));
+        code.getChildren().add(button("CSS-Datei wählen", () -> pick("CSS-Dateien", List.of("*.css"), this::useSheet)));
         VBox keys = section("Tasten");
         GridPane g = new GridPane();
         g.getStyleClass().add("keys");
         String[][] k = {{"Strg K", "Baustein suchen"}, {"Entf", "Löschen"}, {"Strg D", "Verdoppeln"}, {"Pfeile", "Verschieben"}, {"Esc", "Behälter wählen"},
-                {"Umschalt", "Beim Ziehen umhängen"}, {"Strg", "Beim Ziehen nicht einrasten"}, {"F5", "Vorschau"}};
+                {"Strg Klick", "Mehrere wählen, oder vom Hintergrund aus einen Rahmen ziehen"}, {"Strg A", "Alles im Behälter wählen"},
+                {"Umschalt", "Beim Ziehen umhängen"}, {"Strg", "Beim Ziehen nicht einrasten"}, {"Strg Tab", "Nächstes Fenster"}, {"F5", "Vorschau"}};
         for (int i = 0; i < k.length; i++) {
             Label a = new Label(k[i][0]);
             a.getStyleClass().add("key");
             g.addRow(i, a, new Label(k[i][1]));
         }
         keys.getChildren().add(g);
+        if (studio.windows().size() > 1) {
+            Doc d = studio.doc();
+            Button out = button("Fenster aus dem Projekt nehmen", () -> {
+                studio.removeWindow(d);
+                studio.say(d.file == null ? "„" + d.title + "“ ist entfernt. Strg Z holt es zurück." : "„" + d.title + "“ ist aus dem Projekt genommen. Die Datei bleibt im Ordner.");
+            });
+            body.getChildren().add(out);
+        }
+    }
+
+    /** Farben und Schrift, die für das ganze Projekt gelten, und eine Übersicht der geänderten Arten. */
+    private void sharedStyles() {
+        VBox s = section("Stile für alle Fenster");
+        s.getChildren().add(pair(rootColor("Grundfarbe", "-fx-base"), rootColor("Signalfarbe", "-fx-accent")));
+        s.getChildren().add(pair(rootColor("Hintergrund", "-fx-background"), number("Schriftgröße", () -> strip(Css.get(sheet().text, ".root", "-fx-font-size")), () -> "auto",
+                v -> studio.setShared(".root", "-fx-font-size", v.isEmpty() ? null : v + "px"))));
+        VBox list = new VBox(2);
+        s.getChildren().add(list);
+        String[] shown = {null};
+        refreshers.add(() -> {
+            List<String> bases = Css.rules(sheet().text).stream().map(x -> Css.base(x.selector())).filter(b -> !b.equals(".root")).distinct().toList();
+            if (bases.toString().equals(shown[0])) return;
+            shown[0] = bases.toString();
+            list.getChildren().clear();
+            for (String b : bases) list.getChildren().add(rule(b));
+            if (bases.isEmpty()) list.getChildren().add(note("Wähle ein Element und stelle „Aussehen“ auf „Alle …“, um eine ganze Art auf einmal zu gestalten."));
+        });
+    }
+
+    private Node rootColor(String label, String property) {
+        return color(label, () -> Css.get(sheet().text, ".root", property), v -> studio.setShared(".root", property, v));
+    }
+
+    private Node rule(String base) {
+        Button open = button(name(base), () -> {
+            List<Element> hits = new ArrayList<>();
+            studio.doc().root.walk(e -> {
+                if (scopes(e).contains(base)) hits.add(e);
+            });
+            if (hits.isEmpty()) {
+                studio.say("In diesem Fenster gibt es dafür kein Element.");
+                return;
+            }
+            scope = base;
+            page = "aussehen";
+            studio.select(hits.get(0));
+        });
+        open.setMaxWidth(Double.MAX_VALUE);
+        open.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        HBox.setHgrow(open, Priority.ALWAYS);
+        Button away = button("", () -> studio.shared(null, () -> {
+            for (Css.Rule r : Css.rules(sheet().text)) if (Css.base(r.selector()).equals(base)) sheet().text = Css.remove(sheet().text, r.selector());
+        }));
+        away.setGraphic(new Icon("x"));
+        away.getStyleClass().add("tool");
+        away.setAccessibleText("Stil für " + name(base) + " entfernen");
+        return new HBox(2, open, away);
+    }
+
+    private Sheet sheet() {
+        return studio.doc().sheet;
+    }
+
+    private static String name(String base) {
+        for (Catalog.Type t : Catalog.all()) if (Catalog.selector(t.name()).equals(base)) return PLURAL.getOrDefault(t.name(), "Alle vom Typ " + t.name());
+        return base.matches("\\.[\\w-]+") ? "Klasse " + base.substring(1) : base;
+    }
+
+    /** Selektoren, unter denen ein Element gemeinsam mit anderen gestaltet werden kann: seine Art und seine CSS-Klassen. */
+    private static List<String> scopes(Element e) {
+        List<String> out = new ArrayList<>();
+        if (Catalog.get(e.type) != null && styled(e)) out.add(Catalog.selector(e.type));
+        if (e.get("styleClass") != null) for (String c : e.get("styleClass").split("[,\\s]+")) if (!c.isBlank()) out.add("." + c);
+        return out;
+    }
+
+    /** Eine CSS-Datei neben dem FXML wird zur gemeinsamen Vorlage, solange es noch keine gibt. */
+    private void useSheet(String ref) {
+        String local = Sheet.local(ref);
+        Sheet s = sheet();
+        Path folder = studio.folder();
+        if (local != null && folder != null && s.text.isBlank() && s.file == null) {
+            try {
+                String text = Files.readString(folder.resolve(local));
+                s.name = local;
+                s.file = folder.resolve(local);
+                s.savedText = text;
+                studio.shared(null, () -> s.text = text);
+                return;
+            } catch (IOException e) {
+                studio.say("Die CSS-Datei ließ sich nicht lesen: " + e.getMessage());
+                return;
+            }
+        }
+        studio.setAttr(studio.doc().root, "stylesheets", ref);
     }
 
     private void startSize(String key, String v, DoubleProperty test) {
@@ -145,7 +344,27 @@ public final class Inspector extends StackPane {
         body.getChildren().add(field("fx:id", () -> e.get("fx:id"), () -> "Name im Code", v -> {
             if (!studio.setFxId(e, v)) refresh();
         }));
+        List<String> ids = new ArrayList<>(List.of("aufbau", "verhalten")), names = new ArrayList<>(List.of("Aufbau", "Verhalten"));
+        if (styled(e)) {
+            ids.add(1, "aussehen");
+            names.add(1, "Aussehen");
+        }
+        // Wer von Element zu Element geht, um Farben zu setzen, bleibt bei den Farben.
+        String now = ids.contains(page) ? page : "aufbau";
+        body.getChildren().add(segments("", ids, names, () -> now, v -> {
+            page = v;
+            shownFor = List.of();
+            if (!v.equals("aussehen")) studio.showState("");
+            rebuild();
+        }));
+        switch (now) {
+            case "aufbau" -> build(e, t);
+            case "aussehen" -> look(List.of(e));
+            default -> behave(e);
+        }
+    }
 
+    private void build(Element e, Catalog.Type t) {
         if (t != null) parts(e, t);
         if (e.parent != null && (Catalog.kindOf(e) == Catalog.Kind.NODE || Catalog.kindOf(e) == Catalog.Kind.TITLED)) room(e, t);
         if (t != null && !t.props().isEmpty()) {
@@ -156,9 +375,14 @@ public final class Inspector extends StackPane {
             VBox s = t.isContainer() && !t.props().isEmpty() ? (VBox) body.getChildren().get(body.getChildren().size() - 1) : section("Innen");
             s.getChildren().add(sides("Innenabstand", e, "#padding"));
         }
-        if (t == null || t.isRegion() || e.type.equals("Text")) look(e, t);
+        if (e != studio.doc().root && Catalog.kindOf(e) == Catalog.Kind.NODE) {
+            wraps();
+            block(e);
+        }
+    }
 
-        VBox behave = section("Verhalten");
+    private void behave(Element e) {
+        VBox behave = section("Im Programm");
         if (ACTIONS.contains(e.type)) {
             behave.getChildren().add(field("Methode beim Auslösen", () -> e.get("onAction") == null ? null : e.get("onAction").replaceFirst("^#", ""), () -> "etwa speichern", v -> {
                 if (!v.isEmpty() && !javax.lang.model.SourceVersion.isIdentifier(v)) {
@@ -172,10 +396,69 @@ public final class Inspector extends StackPane {
         if (Catalog.kindOf(e) == Catalog.Kind.NODE) {
             behave.getChildren().add(bool(e, "visible", "Sichtbar"));
         }
-        if (Catalog.kindOf(e) != Catalog.Kind.COLUMN || t != null) {
-            behave.getChildren().add(field("CSS-Klassen", () -> e.get("styleClass"), () -> "etwa haupt-knopf", v -> studio.setAttr(e, "styleClass", v)));
-        }
+        if (OPENS.contains(e.type)) opens(e);
         attributes(e);
+    }
+
+    private void opens(Element e) {
+        VBox s = section("Öffnet Fenster");
+        List<Doc> others = studio.windows().stream().filter(d -> d != studio.doc()).toList();
+        if (others.isEmpty()) {
+            s.getChildren().add(note("Lege links ein zweites Fenster an, dann kann dieses Element es in der Vorschau öffnen."));
+            return;
+        }
+        VBox list = new VBox(2);
+        list.getStyleClass().add("choices");
+        list.getChildren().add(choice("Keines", () -> target(e) == null, () -> studio.setAttr(e, Studio.LINK, null)));
+        for (Doc d : others) list.getChildren().add(choice(d.title.replaceFirst("(?i)\\.fxml$", ""), () -> target(e) == d, () -> studio.setAttr(e, Studio.LINK, d.title)));
+        s.getChildren().add(list);
+        Button go = button("Dieses Fenster bearbeiten", () -> studio.show(target(e)));
+        refreshers.add(() -> {
+            go.setVisible(target(e) != null);
+            go.setManaged(target(e) != null);
+        });
+        s.getChildren().add(go);
+    }
+
+    private Doc target(Element e) {
+        return e.get(Studio.LINK) == null ? null : studio.window(e.get(Studio.LINK));
+    }
+
+    private Button choice(String text, Supplier<Boolean> on, Runnable r) {
+        Button b = wide(button(text, r));
+        b.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        b.getStyleClass().add("seg");
+        refreshers.add(() -> chosen(b, on.get()));
+        return b;
+    }
+
+    private void block(Element e) {
+        VBox s = section("Eigener Baustein");
+        TextField name = new TextField();
+        name.setPromptText("Name, etwa Kopfzeile");
+        name.setAccessibleText("Name des eigenen Bausteins");
+        name.getStyleClass().add("s-field");
+        Button save = button("Speichern", () -> {
+            String n = name.getText().trim(), wrong = Blocks.problem(n);
+            if (wrong != null) {
+                studio.say(wrong);
+                name.requestFocus();
+                return;
+            }
+            try {
+                boolean had = blocks.exists(n);
+                blocks.save(n, e, studio.doc());
+                name.clear();
+                studio.say(had ? "Der Baustein „" + n + "“ ist ersetzt. Schon eingefügte bleiben, wie sie sind." : "„" + n + "“ steht jetzt unten in der Leiste unter „Eigene“.");
+            } catch (IOException x) {
+                studio.say("Der Baustein ließ sich nicht speichern: " + x.getMessage());
+            }
+        });
+        name.textProperty().addListener(o -> save.setText(Blocks.problem(name.getText().trim()) == null && blocks.exists(name.getText().trim()) ? "Ersetzen" : "Speichern"));
+        name.setOnAction(a -> save.fire());
+        save.setMinWidth(USE_PREF_SIZE);
+        HBox.setHgrow(name, Priority.ALWAYS);
+        s.getChildren().add(new HBox(4, name, save));
     }
 
     private void parts(Element e, Catalog.Type t) {
@@ -336,32 +619,120 @@ public final class Inspector extends StackPane {
 
     // ---------------------------------------------------------------- Aussehen
 
-    private void look(Element e, Catalog.Type t) {
-        VBox s = section("Aussehen");
-        boolean region = !e.type.equals("Text");
-        if (region) s.getChildren().add(color("Hintergrund", () -> Style.get(e, "-fx-background-color"), v -> style(e, "-fx-background-color", v)));
-        boolean hasText = t == null || t.props().stream().anyMatch(p -> p.key().equals("text") || p.key().equals("promptText"));
-        if (region && hasText) s.getChildren().add(color("Textfarbe", () -> Style.get(e, "-fx-text-fill"), v -> style(e, "-fx-text-fill", v)));
-        s.getChildren().add(pair(px("Schriftgröße", e, "-fx-font-size"), check("Fett", () -> "bold".equals(Style.get(e, "-fx-font-weight")), v -> style(e, "-fx-font-weight", v ? "bold" : null))));
-        if (!region) return;
-        s.getChildren().add(pair(number("Rundung", () -> strip(Style.get(e, "-fx-background-radius")), () -> "0", v -> studio.edit(e.uid + "radius", () -> {
-            Style.set(e, "-fx-background-radius", v);
-            Style.set(e, "-fx-border-radius", v);
-        })), px("Rahmenstärke", e, "-fx-border-width")));
-        s.getChildren().add(color("Rahmenfarbe", () -> Style.get(e, "-fx-border-color"), v -> style(e, "-fx-border-color", v)));
-        s.getChildren().add(check("Schatten", () -> Style.get(e, "-fx-effect") != null, v -> style(e, "-fx-effect", v ? SHADOW : null)));
+    /** Dieselben Felder gelten je nach Wahl für die gewählten Elemente, für alle ihrer Art oder für eine CSS-Klasse. */
+    private void look(List<Element> all) {
+        Element e = all.get(0);
+        VBox s = section(all.size() > 1 ? "Aussehen" : "Gilt für");
+        List<String> common = new ArrayList<>(scopes(e));
+        all.forEach(x -> common.retainAll(scopes(x)));
+        if (!common.contains(scope)) scope = "";
+        if (scope.isEmpty()) state = "";
+        VBox where = new VBox(2);
+        where.getStyleClass().add("choices");
+        where.getChildren().add(choice(all.size() > 1 ? "Nur diese Elemente" : "Nur dieses Element", () -> scope.isEmpty(), () -> scope("", "")));
+        for (String c : common) where.getChildren().add(choice(name(c), () -> scope.equals(c), () -> scope(c, "")));
+        where.setAccessibleText("Aussehen gilt für");
+        s.getChildren().add(where);
+
+        boolean control = Catalog.get(e.type) != null && Catalog.get(e.type).pkg().equals("javafx.scene.control");
+        if (!scope.isEmpty()) {
+            List<String> ids = new ArrayList<>(List.of("", ":hover")), names = new ArrayList<>(List.of("Normal", "Maus darauf"));
+            if (Set.of("Button", "Hyperlink", "MenuButton", "SplitMenuButton").contains(e.type)) add(ids, names, ":pressed", "Gedrückt");
+            else if (Set.of("CheckBox", "RadioButton", "ToggleButton").contains(e.type)) add(ids, names, ":selected", "Gewählt");
+            else if (control && !e.type.equals("Label")) add(ids, names, ":focused", "Im Fokus");
+            if (control) add(ids, names, ":disabled", "Gesperrt");
+            s.getChildren().add(segments("Zustand", ids, names, () -> state, v -> scope(scope, v)));
+            Label own = note("Hier hat das Element eigene Angaben. Sie gehen vor, bis du sie für alle übernimmst.");
+            Button share = button("Für alle übernehmen", () -> studio.shared(null, () -> {
+                Style.parse(e.get("style")).forEach((k, v) -> sheet().text = Css.set(sheet().text, scope, k, v));
+                all.forEach(x -> x.set("style", null));
+            }));
+            refreshers.add(() -> {
+                for (Node n : List.of(own, share)) {
+                    n.setVisible(all.stream().anyMatch(x -> x.get("style") != null));
+                    n.setManaged(n.isVisible());
+                }
+            });
+            s.getChildren().addAll(own, share);
+        }
+
+        boolean region = all.stream().noneMatch(x -> x.type.equals("Text"));
+        if (region) {
+            s.getChildren().add(color("Hintergrund", get(all, "-fx-background-color"), v -> style(all, "-fx-background-color", v)));
+            if (!state.isEmpty()) s.getChildren().add(button(state.equals(":pressed") ? "Deutlich dunkler als normal" : "Etwas dunkler als normal", () -> darker(e)));
+        }
+        boolean hasText = all.stream().allMatch(x -> Catalog.get(x.type) == null || Catalog.get(x.type).props().stream().anyMatch(p -> p.key().equals("text") || p.key().equals("promptText")));
+        if (region && hasText) s.getChildren().add(color("Textfarbe", get(all, "-fx-text-fill"), v -> style(all, "-fx-text-fill", v)));
+        if (!region && all.size() == 1 && !scope.isEmpty()) s.getChildren().add(color("Füllung", get(all, "-fx-fill"), v -> style(all, "-fx-fill", v)));
+        s.getChildren().add(pair(px("Schriftgröße", all, "-fx-font-size"), check("Fett", () -> "bold".equals(get(all, "-fx-font-weight").get()), v -> style(all, "-fx-font-weight", v ? "bold" : null))));
+        if (region) {
+            s.getChildren().add(pair(number("Rundung", () -> strip(get(all, "-fx-background-radius").get()), () -> "0", v -> studio.together(() -> {
+                style(all, "-fx-background-radius", v);
+                style(all, "-fx-border-radius", v);
+            })), px("Rahmenstärke", all, "-fx-border-width")));
+            s.getChildren().add(color("Rahmenfarbe", get(all, "-fx-border-color"), v -> style(all, "-fx-border-color", v)));
+            s.getChildren().add(check("Schatten", () -> get(all, "-fx-effect").get() != null, v -> style(all, "-fx-effect", v ? SHADOW : null)));
+        }
+        s.getChildren().add(field("CSS-Klassen", () -> same(all, x -> x.get("styleClass")), () -> "etwa haupt-knopf", v -> studio.edit(null, () -> all.forEach(x -> x.set("styleClass", v)))));
     }
 
-    private void style(Element e, String property, String v) {
-        studio.edit(e.uid + property, () -> Style.set(e, property, v));
+    private static void add(List<String> ids, List<String> names, String id, String name) {
+        ids.add(id);
+        names.add(name);
+    }
+
+    private void scope(String selector, String st) {
+        scope = selector;
+        state = st;
+        studio.showState(st);
+        rebuild();
+    }
+
+    private static String same(List<Element> all, java.util.function.Function<Element, String> f) {
+        String v = f.apply(all.get(0));
+        return all.stream().allMatch(e -> java.util.Objects.equals(v, f.apply(e))) ? v : null;
+    }
+
+    private Supplier<String> get(List<Element> all, String property) {
+        return () -> scope.isEmpty() ? same(all, e -> Style.get(e, property)) : Css.get(sheet().text, scope + state, property);
+    }
+
+    private void style(List<Element> all, String property, String v) {
+        if (!scope.isEmpty()) studio.setShared(scope + state, property, v);
+        else studio.edit(all.get(0).uid + property, () -> all.forEach(e -> Style.set(e, property, v)));
+    }
+
+    /** Leitet die Farbe für einen Zustand aus der normalen ab. Sehr dunkle Farben werden stattdessen heller. */
+    private void darker(Element e) {
+        Color c = null;
+        try {
+            String v = Css.get(sheet().text, scope, "-fx-background-color");
+            if (v != null) c = Color.web(v);
+        } catch (IllegalArgumentException x) {
+            // Verläufe und Farbnamen aus der Vorlage: Es zählt, was gerade zu sehen ist.
+        }
+        if (c == null && studio.rendered().node(e) instanceof javafx.scene.layout.Region r && r.getBackground() != null && !r.getBackground().getFills().isEmpty()) {
+            var fills = r.getBackground().getFills();
+            if (fills.get(fills.size() - 1).getFill() instanceof Color shown) c = shown;
+            else c = Color.web("#ececec");
+        }
+        if (c == null || c.getOpacity() == 0) c = Color.WHITE;
+        double by = state.equals(":pressed") ? 0.24 : 0.12;
+        Color to = c.getBrightness() < 0.3 ? c.interpolate(Color.WHITE, by) : c.interpolate(Color.BLACK, by);
+        studio.setShared(scope + state, "-fx-background-color", hex(to));
+    }
+
+    private static String hex(Color c) {
+        String hex = String.format("#%02x%02x%02x", Math.round(c.getRed() * 255), Math.round(c.getGreen() * 255), Math.round(c.getBlue() * 255));
+        return c.getOpacity() < 1 ? hex + String.format("%02x", Math.round(c.getOpacity() * 255)) : hex;
     }
 
     private static String strip(String v) {
         return v == null ? null : v.replaceAll("px", "").trim();
     }
 
-    private Node px(String label, Element e, String property) {
-        return number(label, () -> strip(Style.get(e, property)), () -> "auto", v -> style(e, property, v.isEmpty() ? null : v + "px"));
+    private Node px(String label, List<Element> all, String property) {
+        return number(label, () -> strip(get(all, property).get()), () -> "auto", v -> style(all, property, v.isEmpty() ? null : v + "px"));
     }
 
     // ---------------------------------------------------------------- Alle Attribute
@@ -483,6 +854,7 @@ public final class Inspector extends StackPane {
     }
 
     private Node labeled(String label, Node control) {
+        if (label.isEmpty()) return control;
         Label l = new Label(label);
         l.getStyleClass().add("field-label");
         l.setLabelFor(control);
@@ -602,7 +974,7 @@ public final class Inspector extends StackPane {
     private Node color(String label, Supplier<String> get, Consumer<String> set) {
         TextField f = new TextField();
         f.getStyleClass().addAll("s-field", "mono");
-        commit(f, get, () -> "wie Vorlage", v -> {
+        commit(f, get, () -> "auto", v -> {
             // Verläufe und benannte Farben aus CSS sind erlaubt, Tippfehler bei Hexwerten nicht.
             if (v.startsWith("#") && !v.matches("#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")) {
                 studio.say("„" + v + "“ ist keine Farbe. Erwartet wird etwas wie #c8643c.");
@@ -621,9 +993,7 @@ public final class Inspector extends StackPane {
             }
         });
         p.setOnAction(a -> {
-            Color c = p.getValue();
-            String hex = String.format("#%02x%02x%02x", Math.round(c.getRed() * 255), Math.round(c.getGreen() * 255), Math.round(c.getBlue() * 255));
-            set.accept(c.getOpacity() < 1 ? hex + String.format("%02x", Math.round(c.getOpacity() * 255)) : hex);
+            set.accept(hex(p.getValue()));
         });
         HBox h = new HBox(4, p, f);
         HBox.setHgrow(f, Priority.ALWAYS);
@@ -631,7 +1001,9 @@ public final class Inspector extends StackPane {
     }
 
     private Node segments(String label, List<String> ids, List<String> names, Supplier<String> get, Consumer<String> set) {
-        HBox h = new HBox();
+        // Lange Namen bekommen zwei Reihen, sonst blieben nur Auslassungspunkte.
+        boolean rows = ids.size() == 4 && String.join("", names).length() > 24;
+        GridPane h = new GridPane();
         h.getStyleClass().add("segments");
         for (int i = 0; i < ids.size(); i++) {
             String id = ids.get(i);
@@ -639,9 +1011,9 @@ public final class Inspector extends StackPane {
             b.getStyleClass().add("seg");
             b.setMaxWidth(Double.MAX_VALUE);
             b.setMinWidth(0);
-            HBox.setHgrow(b, Priority.ALWAYS);
+            GridPane.setHgrow(b, Priority.ALWAYS);
             refreshers.add(() -> chosen(b, id.equals(get.get())));
-            h.getChildren().add(b);
+            h.add(b, rows ? i % 2 : i, rows ? i / 2 : 0);
         }
         return labeled(label, h);
     }

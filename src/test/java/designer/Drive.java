@@ -26,6 +26,8 @@ public final class Drive {
     public static void main(String[] a) throws Exception {
         dir = new File(a[0]);
         dir.mkdirs();
+        java.nio.file.Path home = java.nio.file.Files.createTempDirectory("designer");
+        System.setProperty("designer.daten", home.toString());
         Fx.on(() -> {
             App.loadFonts();
             studio = new Studio(Shell.template("leer"));
@@ -40,6 +42,15 @@ public final class Drive {
             return null;
         });
         pause(700);
+        // Mit einem zweiten Argument läuft nur der zweite Teil.
+        if (a.length > 1) {
+            Fx.on(() -> { shell.showStart(false); return null; });
+            fire("Helle oder dunkle Oberfläche");
+            extras(home);
+            System.out.println("fertig");
+            Platform.exit();
+            return;
+        }
         shot("1-start");
         press(KeyCode.ESCAPE);
         // Knopf aus der Leiste auf die Leinwand ziehen
@@ -113,18 +124,159 @@ public final class Drive {
         Fx.on(() -> { stage.setWidth(900); stage.setHeight(640); return null; });
         pause(200);
         click(Fx.on(() -> { Node n = shell.lookupAll(".tool").stream().filter(b -> b.getAccessibleText() != null && b.getAccessibleText().startsWith("FXML ein")).findFirst().get(); return n.localToScene(10, 10); }), 1);
-        click(Fx.on(() -> { Node n = shell.lookupAll(".seg").stream().filter(b -> b instanceof javafx.scene.control.Button hb && hb.getText().equals("Quelltext")).findFirst().get(); return n.localToScene(10, 10); }), 1);
+        click(Fx.on(() -> { Node n = shell.lookupAll(".seg").stream().filter(b -> b instanceof javafx.scene.control.Button hb && hb.getText().equals("FXML")).findFirst().get(); return n.localToScene(10, 10); }), 1);
         shot("8-quelltext");
         press(KeyCode.F5);
         pause(300);
         check(javafx.stage.Window.getWindows().size() == 2, "Vorschau öffnet ein eigenes Fenster");
-        Fx.on(() -> { studio.select(null); return null; });
+        Fx.on(() -> { studio.select((Element) null); return null; });
         Fx.on(() -> { stage.setWidth(1480); stage.setHeight(920); return null; });
         shot("9-dokument");
         Fx.on(() -> { shell.lookupAll(".tool").stream().filter(b -> "Helle oder dunkle Oberfläche".equals(b.getAccessibleText())).map(b -> (javafx.scene.control.Button) b).findFirst().get().fire(); studio.select(studio.doc().root.children.get(1)); return null; });
         shot("9-andere-ansicht");
+        Fx.on(() -> { javafx.stage.Window.getWindows().stream().filter(w -> w != stage).toList().forEach(javafx.stage.Window::hide); return null; });
+        extras(home);
         System.out.println("fertig");
         Platform.exit();
+    }
+
+    /** Stile, Mehrfachauswahl, eigene Bausteine, mehrere Fenster, Sicherung. */
+    static void extras(java.nio.file.Path home) throws Exception {
+        fire("Helle oder dunkle Oberfläche");
+        open("leer");
+        Element[] b = new Element[3];
+        double[][] at = {{80, 80}, {260, 150}, {420, 110}};
+        Fx.on(() -> {
+            for (int i = 0; i < 3; i++) {
+                b[i] = designer.model.Catalog.create("Button").set("text", new String[] {"Speichern", "Abbrechen", "Weiter"}[i]);
+                studio.insert(b[i], studio.doc().root, "children", i, java.util.Map.of("layoutX", "" + at[i][0], "layoutY", "" + at[i][1]));
+            }
+            return null;
+        });
+        // Rahmen vom Hintergrund aus aufziehen
+        drag(at(b[0]).add(-70, -50), at(b[2]).add(80, 80));
+        check(studio.selection().size() == 3, "Rahmen wählt alle drei: " + studio.selection().size());
+        shot("a-mehrere");
+        fire("Obere Kanten ausrichten");
+        fire("Quer gleichmäßig verteilen");
+        check(b[1].num("layoutY", 0) == b[0].num("layoutY", 1), "Ausgerichtet: " + b[1].get("layoutY"));
+        double x0 = b[0].num("layoutX", 0), x2 = b[2].num("layoutX", 0);
+        drag(at(b[1]), at(b[1]).add(0, 160));
+        check(b[0].num("layoutX", 0) - x0 == b[2].num("layoutX", 0) - x2 && b[0].num("layoutY", 0) > 150, "Alle drei zusammen verschoben");
+        click(at(b[1]), 1);
+        check(studio.selection().size() == 1 && studio.selected() == b[1], "Klick in die Gruppe wählt nur dieses");
+        Fx.on(() -> { robot.keyPress(KeyCode.CONTROL); return null; });
+        click(at(b[2]), 1);
+        Fx.on(() -> { robot.keyRelease(KeyCode.CONTROL); return null; });
+        check(studio.selection().size() == 2, "Strg Klick nimmt dazu");
+        // Alle Knöpfe gemeinsam gestalten
+        click(at(b[0]), 1);
+        button("Aussehen");
+        button("Alle Knöpfe");
+        Fx.on(() -> { studio.setShared(".button", "-fx-background-color", "#1f6feb"); studio.setShared(".button", "-fx-text-fill", "white"); studio.setShared(".button", "-fx-background-radius", "8"); return null; });
+        button("Maus darauf");
+        button("Etwas dunkler als normal");
+        shot("a-stil-hover");
+        check(studio.doc().sheet.text.contains(".button:hover"), "Hover steht in der Vorlage");
+        button("CSS");
+        shot("a-css");
+        button("Gliederung");
+        Fx.on(() -> { studio.select((Element) null); return null; });
+        shot("a-dokument");
+        // Eigener Baustein
+        Fx.on(() -> { studio.select(java.util.List.of(b)); studio.wrap("HBox"); return null; });
+        Element bar = studio.selected();
+        shot("a-behaelter");
+        button("Aufbau");
+        Fx.on(() -> { shell.lookupAll(".s-field").stream().filter(n -> "Name des eigenen Bausteins".equals(n.getAccessibleText())).map(n -> (javafx.scene.control.TextField) n).findFirst().get().setText("Knopfzeile"); return null; });
+        for (Node n : Fx.on(() -> shell.lookupAll(".s-btn").toArray(new Node[0]))) {
+            if (n instanceof javafx.scene.control.Button k && k.getText().equals("Speichern") && !k.getStyleClass().contains("tool")) Fx.on(() -> { k.fire(); return null; });
+        }
+        check(new Blocks().all().size() == 1, "Baustein gespeichert");
+        // Zweites Fenster
+        fire("Weiteres Fenster für dieses Projekt");
+        shot("a-weiteres");
+        click(Fx.on(() -> { Node n = (Node) shell.lookupAll(".start-card").toArray()[1]; return n.localToScene(60, 60); }), 1);
+        check(studio.windows().size() == 2 && studio.doc().title.equals("Anmeldung.fxml"), "Zweites Fenster: " + studio.doc().title);
+        Element login = studio.doc().root.children.get(1).children.get(5), form = login.parent;
+        int kids = form.children.size();
+        Point2D from = Fx.on(() -> { combo0(); return null; }) == null ? own() : null;
+        drag(from, at(login).add(0, 30));
+        check(form.children.size() == kids + 1 && form.children.stream().anyMatch(e -> e.type.equals("HBox")), "Baustein im zweiten Fenster abgelegt");
+        click(at(login), 1);
+        button("Verhalten");
+        button("Fenster");
+        shot("a-fenster");
+        fire("Helle oder dunkle Oberfläche");
+        button("Aussehen");
+        click(at(form.children.stream().filter(e -> e.type.equals("HBox")).findFirst().get().children.get(0)), 1);
+        button("Alle Knöpfe");
+        button("Maus darauf");
+        shot("a-dunkel");
+        fire("Helle oder dunkle Oberfläche");
+        check("Fenster.fxml".equals(login.get(Studio.LINK)), "Knopf öffnet: " + login.get(Studio.LINK));
+        press(KeyCode.F5);
+        pause(400);
+        Stage pre = (Stage) Fx.on(() -> javafx.stage.Window.getWindows().stream().filter(w -> w != stage).findFirst().get());
+        Fx.on(() -> { pre.setX(200); pre.setY(100); return null; });
+        pause(200);
+        Point2D hit = Fx.on(() -> {
+            Node n = pre.getScene().getRoot().lookupAll(".button").stream().map(k -> (javafx.scene.control.Button) k).filter(k -> k.getText().equals(login.get("text"))).findFirst().get();
+            return n.localToScreen(n.getLayoutBounds().getCenterX(), n.getLayoutBounds().getCenterY());
+        });
+        Fx.on(() -> { robot.mouseMove(hit); return null; });
+        pause(300);
+        Fx.on(() -> javax.imageio.ImageIO.write(SwingFXUtils.fromFXImage(pre.getScene().snapshot(null), null), "png", new File(dir, "a-vorschau-hover.png")));
+        Fx.on(() -> { robot.mouseClick(MouseButton.PRIMARY); return null; });
+        pause(400);
+        check(pre.getTitle().equals("Vorschau: Fenster.fxml"), "In der Vorschau durchgeklickt: " + pre.getTitle());
+        Fx.on(() -> { pre.hide(); return null; });
+        combo(KeyCode.TAB);
+        check(studio.doc().title.equals("Fenster.fxml"), "Strg Tab wechselt das Fenster");
+        // Sicherung: warten, bis geschrieben ist, dann wie nach einem Absturz neu starten
+        pause(1900);
+        java.nio.file.Path save;
+        try (var f = java.nio.file.Files.list(home.resolve("sicherung"))) { save = f.findFirst().orElse(null); }
+        check(save != null, "Sicherung geschrieben");
+        java.nio.file.Files.move(save, save.resolveSibling("999999999-1-a.sicherung"));
+        Fx.on(() -> {
+            studio = new Studio(Shell.template("leer"));
+            shell = new Shell(stage, studio);
+            stage.getScene().setRoot(shell);
+            shell.showStart(true);
+            return null;
+        });
+        shot("a-absturz");
+        button("Wiederherstellen");
+        check(studio.windows().size() == 2 && studio.doc().sheet.text.contains(".button:hover"), "Nach dem Absturz ist alles wieder da");
+        shot("a-wieder-da");
+        for (int[] s : new int[][] {{1920, 1040}, {1180, 720}, {900, 640}, {760, 540}}) {
+            Fx.on(() -> { stage.setWidth(s[0]); stage.setHeight(s[1]); studio.select(java.util.List.copyOf(studio.doc().root.children)); return null; });
+            if (s[0] == 760) fire("FXML ein- und ausblenden");
+            shot("b-" + s[0]);
+        }
+    }
+
+    static void combo0() {
+        for (Node n : shell.lookupAll(".jump")) if (((javafx.scene.control.Button) n).getText().equals("Eigene")) ((javafx.scene.control.Button) n).fire();
+    }
+
+    static Point2D own() throws Exception {
+        pause(200);
+        return Fx.on(() -> shell.lookupAll(".tile").stream().filter(n -> n.getAccessibleText().startsWith("Knopfzeile")).findFirst().get().localToScene(20, 60));
+    }
+
+    static void fire(String accessible) throws Exception {
+        Fx.on(() -> { shell.lookupAll(".s-btn").stream().filter(b -> accessible.equals(b.getAccessibleText())).map(b -> (javafx.scene.control.Button) b).findFirst().orElseThrow(() -> new IllegalStateException(accessible)).fire(); return null; });
+        pause(150);
+    }
+
+    /** Klickt wirklich auf den Knopf mit diesem Text. */
+    static void button(String text) throws Exception {
+        click(Fx.on(() -> {
+            Node n = shell.lookupAll(".s-btn").stream().filter(b -> ((javafx.scene.control.Button) b).getText().equals(text) && b.localToScene(b.getLayoutBounds()).getHeight() > 0).findFirst().orElseThrow(() -> new IllegalStateException(text));
+            return n.localToScene(n.getLayoutBounds().getWidth() / 2, n.getLayoutBounds().getHeight() / 2);
+        }), 1);
     }
 
     static Point2D rowOf(Element e) throws Exception {

@@ -176,6 +176,12 @@ public final class Catalog {
         return TYPES.get(name);
     }
 
+    /** Womit CSS alle Bausteine dieser Art trifft: bei Bedienelementen die Stilklasse, sonst der Klassenname. */
+    public static String selector(String name) {
+        Type t = TYPES.get(name);
+        return t != null && t.pkg.equals(C) ? "." + name.replaceAll("(?<=[a-z])(?=[A-Z])", "-").toLowerCase(java.util.Locale.ROOT) : name;
+    }
+
     public static Collection<Type> all() {
         return TYPES.values();
     }

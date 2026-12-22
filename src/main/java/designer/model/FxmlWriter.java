@@ -77,6 +77,11 @@ public final class FxmlWriter {
         e.attrs.forEach((k, v) -> {
             if (k.startsWith("#") || k.equals("fx:id")) return;
             if (k.contains(".")) need(k.substring(0, k.indexOf('.')));
+            if (design && e == doc.root && k.equals("stylesheets")) {
+                // Die gemeinsame Vorlage hängt Rendered mit ihrem aktuellen Stand an, auch ungespeichert.
+                v = java.util.Arrays.stream(v.split(",")).map(String::trim).filter(r -> !doc.sheet.name.equals(Sheet.local(r))).collect(java.util.stream.Collectors.joining(", "));
+                if (v.isEmpty()) return;
+            }
             if (placeholder && !k.contains(".") && !Set.of("layoutX", "layoutY", "prefWidth", "prefHeight", "minWidth", "minHeight", "maxWidth", "maxHeight").contains(k)) return;
             attribute(attrs, k, v);
         });
@@ -155,7 +160,13 @@ public final class FxmlWriter {
             if (groups.add(v)) list.add(Raw.of("toggleGroup", Map.of(), Raw.of("ToggleGroup", Map.of("fx:id", v))));
             else attrs.put("toggleGroup", "$" + v);
         }
-        for (Raw r : e.raw) if (!design || showable(r)) list.add(r);
+        for (Raw r : e.raw) {
+            if (design && e == doc.root && r.name().equals("stylesheets")) {
+                r = new Raw(r.name(), r.attrs(), r.children().stream().filter(c -> !doc.sheet.name.equals(Sheet.local(c.attrs().getOrDefault("value", "")))).toList(), "");
+                if (r.children().isEmpty()) continue;
+            }
+            if (!design || showable(r)) list.add(r);
+        }
         return list;
     }
 

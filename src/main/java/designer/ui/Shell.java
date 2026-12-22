@@ -1,5 +1,8 @@
 package designer.ui;
 
+import designer.Backup;
+import designer.Blocks;
+import designer.Project;
 import designer.Studio;
 import designer.model.Doc;
 import designer.model.Element;
@@ -75,6 +78,14 @@ public final class Shell extends Pane {
     private boolean sheetOpen, inspectorOpen;
     private Button undo, redo, zoomFit, adopt, themeButton, play, export, zoomOut, zoomIn;
     private boolean offerSize;
+    /** True, solange die Startseite ein weiteres Fenster für dieses Projekt anbietet statt eines neuen Projekts. */
+    private boolean adding;
+    private final Blocks blocks = new Blocks();
+    private final Backup backup = new Backup();
+    private List<Backup.Left> left = List.of();
+    private boolean backupFailed;
+    private final VBox windowRows = new VBox();
+    private String windowKey = "";
 
     public Shell(Stage stage, Studio studio) {
         this.stage = stage;
@@ -83,8 +94,8 @@ public final class Shell extends Pane {
         canvas = new Canvas(studio, css);
         structure = new Structure(studio);
         ghosts.setMouseTransparent(true);
-        tray = new Tray(studio, canvas, ghosts);
-        inspector = new Inspector(studio, canvas);
+        tray = new Tray(studio, canvas, ghosts, blocks);
+        inspector = new Inspector(studio, canvas, blocks);
         sheet = new BorderlessSheet();
         openSheet = tool("left", null, "FXML ein- und ausblenden", () -> flip(true));
         openInspector = tool("right", null, "Eigenschaften ein- und ausblenden", () -> flip(false));
@@ -105,6 +116,11 @@ public final class Shell extends Pane {
 
         studio.setNotifier(this::say);
         studio.onDocument(this::status);
+        // Kurz nach der letzten Änderung, damit beim Ziehen nicht dauernd geschrieben wird.
+        PauseTransition calm = new PauseTransition(Duration.seconds(1.5));
+        calm.setOnFinished(e -> keepBackup());
+        studio.onDocument(calm::playFromStart);
+        left = backup.left();
         // In schmalen Fenstern kommen die Eigenschaften mit der Auswahl nach vorn.
         studio.onSelection(() -> {
             if (narrow()) inspectorOpen = studio.selected() != null && studio.selected() != studio.doc().root;
@@ -132,31 +148,74 @@ public final class Shell extends Pane {
     private final class BorderlessSheet extends VBox {
         BorderlessSheet() {
             getStyleClass().add("sheet");
-            HBox file = new HBox(tool("neu", "Neu", "Neuer Entwurf, Strg N", () -> showStart(true)), tool("open", "Öffnen", "FXML-Datei öffnen, Strg O", Shell.this::chooseOpen),
-                    tool("save", "Speichern", "Speichern, Strg S", () -> save(false)));
+            HBox file = new HBox(tool("neu", "Neu", "Neues Projekt, Strg N", () -> showStart(true)), tool("open", "Öffnen", "FXML-Datei mit den übrigen Fenstern ihres Ordners öffnen, Strg O", Shell.this::chooseOpen),
+                    tool("save", "Speichern", "Alle Fenster speichern, Strg S", () -> save(false)));
             file.getStyleClass().add("sheet-file");
-            Button tree = Inspector.button("Gliederung", () -> { }), source = Inspector.button("Quelltext", () -> { });
-            tree.setOnAction(e -> view(tree, source, false));
-            source.setOnAction(e -> view(source, tree, true));
-            HBox tabs = new HBox(tree, source);
+            Label head = new Label("Fenster");
+            head.getStyleClass().add("section-head");
+            Region gap = new Region();
+            HBox.setHgrow(gap, Priority.ALWAYS);
+            HBox top = new HBox(head, gap, tool("plus", null, "Weiteres Fenster für dieses Projekt", Shell.this::addWindow));
+            top.getStyleClass().add("windows-head");
+            windowRows.getStyleClass().add("windows");
+            ScrollPane list = new ScrollPane(windowRows);
+            list.getStyleClass().addAll("s-scroll", "windows-scroll");
+            list.setFitToWidth(true);
+            list.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+            list.setMinHeight(Region.USE_PREF_SIZE);
+            // Vier Zeilen bleiben sichtbar, danach rollt die Liste.
+            windowRows.heightProperty().addListener((o, was, is) -> list.setPrefHeight(Math.min(is.doubleValue(), 128) + 10));
+            HBox tabs = new HBox();
             tabs.getStyleClass().addAll("segments", "sheet-tabs");
-            for (Button b : List.of(tree, source)) {
+            List<Button> all = new ArrayList<>();
+            String[] names = {"Gliederung", "FXML", "CSS"};
+            for (Structure.View v : Structure.View.values()) {
+                Button b = Inspector.button(names[v.ordinal()], () -> { });
+                b.setOnAction(e -> view(all, b, v));
                 b.getStyleClass().add("seg");
                 b.setMaxWidth(Double.MAX_VALUE);
-                b.setPrefWidth(120);
                 HBox.setHgrow(b, Priority.ALWAYS);
+                all.add(b);
             }
-            view(tree, source, false);
+            tabs.getChildren().addAll(all);
+            view(all, all.get(0), Structure.View.TREE);
             VBox.setVgrow(structure, Priority.ALWAYS);
-            getChildren().addAll(file, tabs, structure);
+            getChildren().addAll(file, top, list, tabs, structure);
         }
 
-        private void view(Button on, Button off, boolean src) {
-            var chosen = javafx.css.PseudoClass.getPseudoClass("chosen");
-            on.pseudoClassStateChanged(chosen, true);
-            off.pseudoClassStateChanged(chosen, false);
-            structure.showSource(src);
+        private void view(List<Button> all, Button on, Structure.View v) {
+            all.forEach(b -> b.pseudoClassStateChanged(CHOSEN, b == on));
+            structure.show(v);
         }
+    }
+
+    private static final javafx.css.PseudoClass CHOSEN = javafx.css.PseudoClass.getPseudoClass("chosen");
+
+    private void windowList() {
+        StringBuilder key = new StringBuilder();
+        for (Doc d : studio.windows()) key.append(d.title).append(d == studio.doc()).append(studio.dirty(d)).append('|');
+        if (key.toString().equals(windowKey)) return;
+        windowKey = key.toString();
+        windowRows.getChildren().clear();
+        for (Doc d : studio.windows()) {
+            Button b = Inspector.button(d.title.replaceFirst("(?i)\\.fxml$", "") + (studio.dirty(d) ? " •" : ""), () -> studio.show(d));
+            b.setGraphic(new Icon("window"));
+            b.getStyleClass().add("window-row");
+            b.setMaxWidth(Double.MAX_VALUE);
+            b.setAccessibleText("Fenster " + d.title + (studio.dirty(d) ? ", nicht gespeichert" : ""));
+            b.pseudoClassStateChanged(CHOSEN, d == studio.doc());
+            windowRows.getChildren().add(b);
+        }
+    }
+
+    private void addWindow() {
+        adding = true;
+        showStart(true);
+    }
+
+    private void nextWindow(int by) {
+        List<Doc> all = studio.windows();
+        studio.show(all.get(Math.floorMod(all.indexOf(studio.doc()) + by, all.size())));
     }
 
     private void buildHud() {
@@ -230,6 +289,7 @@ public final class Shell extends Pane {
             double w = p[0] == 0 ? d.width() : p[0], h = p[0] == 0 ? d.height() : p[1];
             n.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("chosen"), canvas.testWidthProperty().get() == w && canvas.testHeightProperty().get() == h);
         }
+        windowList();
         stage.setTitle((studio.dirty() ? "• " : "") + d.name() + " – JavaFX Designer");
     }
 
@@ -328,6 +388,7 @@ public final class Shell extends Pane {
         else if (mod && c == KeyCode.N) showStart(true);
         else if (mod && c == KeyCode.K) tray.focusSearch();
         else if (c == KeyCode.F5) preview();
+        else if (mod && c == KeyCode.TAB) nextWindow(e.isShiftDown() ? -1 : 1);
         else if (mod && c == KeyCode.DIGIT0) canvas.fit();
         else if (typing) used = false;
         else if (mod && (c == KeyCode.Y || c == KeyCode.Z && e.isShiftDown())) studio.redo();
@@ -338,6 +399,7 @@ public final class Shell extends Pane {
             studio.delete();
         } else if (mod && c == KeyCode.V) studio.paste();
         else if (mod && c == KeyCode.D) studio.duplicate();
+        else if (mod && c == KeyCode.A) selectAll();
         else if (c == KeyCode.DELETE || c == KeyCode.BACK_SPACE) studio.delete();
         else if (c == KeyCode.ESCAPE && studio.selected() != null) studio.select(studio.selected().parent);
         else if (c.isArrowKey() && studio.selected() != null && studio.selected().parent != null) arrow(c, e.isShiftDown());
@@ -346,27 +408,15 @@ public final class Shell extends Pane {
     }
 
     private void arrow(KeyCode c, boolean far) {
-        Element e = studio.selected();
         int step = far ? 10 : 1;
-        int dx = c == KeyCode.LEFT ? -1 : c == KeyCode.RIGHT ? 1 : 0, dy = c == KeyCode.UP ? -1 : c == KeyCode.DOWN ? 1 : 0;
-        if (!Studio.isFree(e.parent)) {
-            studio.reorder(dx + dy);
-            return;
-        }
-        studio.edit(e.uid + "nudge", () -> {
-            nudge(e, dx * step, "AnchorPane.leftAnchor", "AnchorPane.rightAnchor", "layoutX");
-            nudge(e, dy * step, "AnchorPane.topAnchor", "AnchorPane.bottomAnchor", "layoutY");
-        });
+        studio.nudge(c == KeyCode.LEFT ? -step : c == KeyCode.RIGHT ? step : 0, c == KeyCode.UP ? -step : c == KeyCode.DOWN ? step : 0);
     }
 
-    private static void nudge(Element e, double d, String near, String far, String free) {
-        if (d == 0) return;
-        if (e.get(near) == null && e.get(far) == null) {
-            e.set(free, Studio.fmt(e.num(free, 0) + d));
-            return;
-        }
-        if (e.get(near) != null) e.set(near, Studio.fmt(e.num(near, 0) + d));
-        if (e.get(far) != null) e.set(far, Studio.fmt(e.num(far, 0) - d));
+    /** Alle Geschwister der Auswahl, oder ohne Auswahl alles, was direkt im Fenster liegt. */
+    private void selectAll() {
+        Element e = studio.selected();
+        List<Element> all = e == null || e.parent == null ? studio.doc().root.children : e.parent.children;
+        if (!all.isEmpty()) studio.select(List.copyOf(all));
     }
 
     // ---------------------------------------------------------------- Dateien
@@ -374,9 +424,12 @@ public final class Shell extends Pane {
     /** Fragt bei ungesicherten Änderungen nach. False heißt: Vorgang abbrechen. */
     public boolean saveFirst() {
         if (!studio.dirty()) return true;
+        List<String> open = studio.windows().stream().filter(studio::dirty).map(Doc::name).toList();
+        String what = open.size() == 1 ? "„" + open.get(0) + "“ hat Änderungen, die noch nicht gespeichert sind."
+                : open.isEmpty() ? "Die gemeinsamen Stile sind noch nicht gespeichert." : open.size() + " Fenster haben Änderungen, die noch nicht gespeichert sind: " + String.join(", ", open);
         ButtonType yes = new ButtonType("Speichern", ButtonBar.ButtonData.YES), no = new ButtonType("Verwerfen", ButtonBar.ButtonData.NO),
                 stop = new ButtonType("Abbrechen", ButtonBar.ButtonData.CANCEL_CLOSE);
-        Alert a = new Alert(Alert.AlertType.CONFIRMATION, "„" + studio.doc().name() + "“ hat Änderungen, die noch nicht gespeichert sind.", yes, no, stop);
+        Alert a = new Alert(Alert.AlertType.CONFIRMATION, what, yes, no, stop);
         a.initOwner(stage);
         a.setTitle("JavaFX Designer");
         a.setHeaderText(null);
@@ -390,7 +443,10 @@ public final class Shell extends Pane {
         // Eine Eingabe, die gerade im Feld steht, gehört mit in die Datei.
         canvas.requestFocus();
         Path file = studio.doc().file;
-        if (choose || file == null) {
+        Path folder = studio.folder();
+        boolean asked = choose || folder == null;
+        if (!asked) file = folder.resolve(studio.doc().title);
+        else {
             FileChooser c = chooser();
             c.setTitle("FXML exportieren");
             c.setInitialFileName(studio.doc().name());
@@ -399,15 +455,88 @@ public final class Shell extends Pane {
             file = f.toPath();
             if (!file.getFileName().toString().contains(".")) file = file.resolveSibling(file.getFileName() + ".fxml");
         }
+        List<String> clash = studio.clashes(file.toAbsolutePath().getParent(), asked ? studio.doc() : null);
+        if (!clash.isEmpty() && !overwrite(clash)) return false;
         try {
             studio.save(file);
             prefs.put("folder", file.toAbsolutePath().getParent().toString());
-            say(needsController() ? "Gespeichert. Damit die Methoden laufen, fehlt im FXML noch die Controller-Klasse." : "Gespeichert: " + file.toAbsolutePath());
+            say(needsController() ? "Gespeichert. Damit die Methoden laufen, fehlt im FXML noch die Controller-Klasse." : studio.windows().size() > 1 ? "Alle Fenster gespeichert in " + file.toAbsolutePath().getParent() : "Gespeichert: " + file.toAbsolutePath());
+            keepBackup();
             return true;
         } catch (IOException e) {
             say("Speichern ging nicht: " + e.getMessage());
             return false;
         }
+    }
+
+    private boolean overwrite(List<String> files) {
+        ButtonType yes = new ButtonType("Ersetzen", ButtonBar.ButtonData.OK_DONE), no = new ButtonType("Abbrechen", ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert a = new Alert(Alert.AlertType.CONFIRMATION, "In diesem Ordner gibt es schon: " + String.join(", ", files) + ". Sollen diese Dateien ersetzt werden?", yes, no);
+        a.initOwner(stage);
+        a.setTitle("JavaFX Designer");
+        a.setHeaderText(null);
+        a.setGraphic(null);
+        return a.showAndWait().filter(x -> x == yes).isPresent();
+    }
+
+    // ---------------------------------------------------------------- Sicherung
+
+    private void keepBackup() {
+        try {
+            backup.keep(studio);
+            backupFailed = false;
+        } catch (IOException e) {
+            // Einmal melden reicht; beim nächsten Mal wird es ohnehin wieder versucht.
+            if (!backupFailed) say("Die automatische Sicherung geht gerade nicht: " + e.getMessage());
+            backupFailed = true;
+        }
+    }
+
+    /** Beim ordentlichen Schließen hat der Nutzer entschieden, was mit den Änderungen geschieht. */
+    public void closed() {
+        try {
+            backup.clear();
+        } catch (IOException e) {
+            System.err.println("Sicherung nicht gelöscht: " + e.getMessage());
+        }
+    }
+
+    private Node rescue(Backup.Left l) {
+        var when = java.time.LocalDateTime.ofInstant(l.when(), java.time.ZoneId.systemDefault());
+        boolean today = when.toLocalDate().equals(java.time.LocalDate.now());
+        String at = (today ? "heute" : "am " + when.format(java.time.format.DateTimeFormatter.ofPattern("d. M. yyyy"))) + " um " + when.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"));
+        Label big = new Label("Nicht gespeicherter Entwurf"), small = new Label(String.join(", ", l.titles()) + ", gesichert " + at);
+        big.getStyleClass().add("start-name");
+        small.getStyleClass().add("start-note");
+        small.setWrapText(true);
+        Button back = Inspector.button("Wiederherstellen", () -> {
+            if (!saveFirst()) return;
+            try {
+                backup.restore(l, studio);
+                left = backup.left();
+                showStart(false);
+                say("Wiederhergestellt. Gespeichert ist der Entwurf erst, wenn du ihn speicherst.");
+            } catch (IOException | RuntimeException e) {
+                say("Wiederherstellen ging nicht: " + e.getMessage());
+            }
+        });
+        back.getStyleClass().add("primary");
+        Button drop = Inspector.button("Verwerfen", () -> {
+            try {
+                backup.discard(l);
+            } catch (IOException e) {
+                say("Verwerfen ging nicht: " + e.getMessage());
+            }
+            left = backup.left();
+            showStart(true);
+        });
+        for (Button b : List.of(back, drop)) b.setMinWidth(USE_PREF_SIZE);
+        VBox text = new VBox(2, big, small);
+        HBox.setHgrow(text, Priority.ALWAYS);
+        HBox row = new HBox(8, text, drop, back);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("rescue");
+        return row;
     }
 
     private boolean needsController() {
@@ -434,12 +563,14 @@ public final class Shell extends Pane {
 
     public void open(File f) {
         try {
-            studio.open(FxmlReader.read(f.toPath().toAbsolutePath()));
+            List<String> skipped = Project.open(f.toPath(), studio);
             prefs.put("folder", f.getAbsoluteFile().getParent());
-            start.setVisible(false);
+            showStart(false);
             int[] foreign = {0};
             studio.doc().root.walk(e -> foreign[0] += studio.doc().renderable(e) ? 0 : 1);
             if (foreign[0] > 0) say("Eigene Klassen erscheinen als Platzhalter und bleiben in der Datei erhalten.");
+            else if (!skipped.isEmpty()) say("Nicht lesbar und deshalb übergangen: " + String.join(", ", skipped));
+            else if (studio.windows().size() > 1) say("Aus dem Ordner geöffnet: " + studio.windows().size() + " Fenster.");
         } catch (IOException e) {
             say("„" + f.getName() + "“ lässt sich nicht öffnen. " + e.getMessage());
         }
@@ -449,12 +580,11 @@ public final class Shell extends Pane {
 
     private void preview() {
         try {
-            Rendered r = Rendered.of(studio.doc());
             if (preview == null) {
                 preview = new Stage();
                 preview.initOwner(stage);
             }
-            preview.setScene(new Scene(r.root, canvas.testWidthProperty().get(), canvas.testHeightProperty().get()));
+            preview.setScene(scene(studio.doc(), canvas.testWidthProperty().get(), canvas.testHeightProperty().get()));
             preview.setTitle("Vorschau: " + studio.doc().name());
             preview.sizeToScene();
             preview.show();
@@ -464,11 +594,39 @@ public final class Shell extends Pane {
         }
     }
 
+    /** Ein Fenster zum Ausprobieren; Elemente mit Ziel führen zum nächsten. */
+    private Scene scene(Doc d, double w, double h) throws IOException {
+        Rendered r = Rendered.of(d);
+        d.root.walk(e -> {
+            Doc to = e.get(Studio.LINK) == null ? null : studio.window(e.get(Studio.LINK));
+            if (to == null) return;
+            // Erst nach dem Klick wechseln, sonst verschwindet das Fenster mitten in dessen Verarbeitung.
+            Runnable go = () -> javafx.application.Platform.runLater(() -> go(to));
+            Object o = r.object(e);
+            if (o instanceof javafx.scene.control.ButtonBase b) b.setOnAction(a -> go.run());
+            else if (o instanceof javafx.scene.control.MenuItem m) m.setOnAction(a -> go.run());
+            else if (o instanceof Node n) n.setOnMouseClicked(m -> go.run());
+        });
+        return new Scene(r.root, w, h);
+    }
+
+    private void go(Doc to) {
+        try {
+            preview.setScene(scene(to, to.width(), to.height()));
+            preview.setTitle("Vorschau: " + to.name());
+            preview.sizeToScene();
+        } catch (IOException e) {
+            say("„" + to.name() + "“ lässt sich nicht zeigen: " + e.getMessage());
+        }
+    }
+
     // ---------------------------------------------------------------- Start
 
     public static Doc template(String name) throws IOException {
         try (InputStream in = Shell.class.getResourceAsStream("/designer/vorlagen/" + name + ".fxml")) {
-            return FxmlReader.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            Doc d = FxmlReader.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            d.title = name.equals("leer") ? "Fenster.fxml" : Character.toUpperCase(name.charAt(0)) + name.substring(1) + ".fxml";
+            return d;
         }
     }
 
@@ -478,9 +636,12 @@ public final class Shell extends Pane {
 
     public void showStart(boolean on) {
         start.setVisible(on);
-        if (!on) return;
+        if (!on) {
+            adding = false;
+            return;
+        }
         start.getStyleClass().add("start");
-        Label head = new Label("Neues Fenster");
+        Label head = new Label(adding ? "Weiteres Fenster" : "Neues Projekt");
         head.getStyleClass().add("start-head");
         double room = Math.min(1240, Math.max(620, (getWidth() > 0 ? getWidth() : stage.getScene().getWidth()) - 112));
         int perRow = room > 1000 ? 4 : 2;
@@ -497,10 +658,12 @@ public final class Shell extends Pane {
             b.setGraphic(new VBox(2, thumb(t, cardWidth), n, d));
             b.setAccessibleText(t.name + ", " + t.note);
             b.setOnAction(e -> {
-                if (!saveFirst()) return;
                 try {
-                    studio.open(template(t.file));
-                    start.setVisible(false);
+                    Doc fresh = template(t.file);
+                    if (adding) studio.addWindow(fresh);
+                    else if (saveFirst()) studio.open(fresh);
+                    else return;
+                    showStart(false);
                     canvas.requestFocus();
                 } catch (IOException x) {
                     say("Vorlage ging nicht auf: " + x.getMessage());
@@ -510,8 +673,10 @@ public final class Shell extends Pane {
         }
         cards.getChildren().addAll(all);
         Button open = Inspector.button("FXML-Datei öffnen", this::chooseOpen), back = Inspector.button("Zurück zum Entwurf", () -> showStart(false));
-                HBox more = new HBox(8, open, back);
+        HBox more = new HBox(8, open, back);
+        if (adding) more.getChildren().remove(open);
         VBox inner = new VBox(head, cards, more);
+        if (!adding) for (int i = 0; i < Math.min(3, left.size()); i++) inner.getChildren().add(1 + i, rescue(left.get(i)));
         inner.getStyleClass().add("start-inner");
         ScrollPane s = new ScrollPane(new StackPane(inner));
         s.setFitToWidth(true);

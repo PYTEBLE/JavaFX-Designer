@@ -105,7 +105,7 @@
 .source .corner { -fx-background-color: transparent; }
 
 /* Bausteine */
-.tray-search { -fx-padding: 12 10 10 12; -fx-spacing: 8; -fx-pref-width: 212; -fx-min-width: 212; }
+.tray-search { -fx-padding: 12 10 10 12; -fx-spacing: 8; -fx-pref-width: 244; -fx-min-width: 244; }
 .tray-jumps { -fx-hgap: 0; -fx-vgap: 0; }
 .s-btn.jump { -fx-background-color: transparent; -fx-text-fill: s-leise; -fx-padding: 2.5 6 2.5 6; }
 .s-btn.jump:hover { -fx-text-fill: s-text; -fx-background-color: s-feld; }
@@ -161,3 +161,18 @@
 .start-card:hover .start-shot, .start-card:focus-visible .start-shot { -fx-border-color: s-akzent; -fx-border-width: 3; -fx-border-radius: 10; }
 .start-name { -fx-font-family: "Geist SemiBold"; -fx-font-size: 15px; -fx-text-fill: s-text; -fx-padding: 9 0 0 0; }
 .start-note { -fx-text-fill: s-leise; }
+
+/* Fenster des Projekts */
+.windows-head { -fx-padding: 4 6 0 16; -fx-alignment: center-left; }
+.windows { -fx-padding: 0 8 0 8; -fx-spacing: 1; }
+.windows-scroll { -fx-padding: 0 0 10 0; }
+.s-btn.window-row { -fx-background-color: transparent; -fx-alignment: center-left; -fx-padding: 4 8 4 8; -fx-graphic-text-gap: 8; }
+.s-btn.window-row:hover { -fx-background-color: s-feld; }
+.s-btn.window-row:chosen { -fx-background-color: s-wahl; }
+
+/* Gestalten für mehrere */
+.choices { -fx-background-color: s-feld; -fx-background-radius: 8; -fx-padding: 2; }
+.s-btn.align { -fx-padding: 5 7 5 7; }
+.note { -fx-text-fill: s-leise; }
+.band { -fx-fill: #1f6feb1f; -fx-stroke: #1f6feb; -fx-stroke-width: 1; }
+.rescue { -fx-background-color: s-flaeche; -fx-background-radius: 12; -fx-border-color: s-linie; -fx-border-radius: 12; -fx-padding: 12 14 14 18; }

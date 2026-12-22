@@ -27,6 +27,7 @@ public final class FxmlReader {
     public static Doc read(Path file) throws IOException {
         Doc d = parse(Files.readString(file));
         d.file = file;
+        d.title = file.getFileName().toString();
         return d;
     }
 

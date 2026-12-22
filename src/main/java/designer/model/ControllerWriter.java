@@ -16,7 +16,8 @@ public final class ControllerWriter {
         int dot = full.lastIndexOf('.');
         Set<String> imports = new TreeSet<>(Set.of("javafx.fxml.FXML"));
         Map<String, String> fields = new TreeMap<>();
-        Set<String> actions = new TreeSet<>();
+        // Methode und das Fenster, das sie öffnet; leer, wenn keines hinterlegt ist.
+        Map<String, String> actions = new TreeMap<>();
         doc.root.walk(e -> {
             String id = e.get("fx:id"), fqcn = doc.resolve(e.type);
             if (id != null && fqcn != null) {
@@ -30,7 +31,12 @@ public final class ControllerWriter {
             String a = e.get("onAction");
             if (a != null && a.startsWith("#")) {
                 imports.add("javafx.event.ActionEvent");
-                actions.add(a.substring(1));
+                actions.putIfAbsent(a.substring(1), "");
+                String to = e.get("userData");
+                if (to != null && to.toLowerCase(java.util.Locale.ROOT).endsWith(".fxml") && !e.type.endsWith("MenuItem")) {
+                    imports.addAll(Set.of("java.io.IOException", "javafx.fxml.FXMLLoader", "javafx.scene.Node"));
+                    actions.put(a.substring(1), to);
+                }
             }
         });
         StringBuilder b = new StringBuilder();
@@ -39,7 +45,12 @@ public final class ControllerWriter {
         b.append("\npublic class ").append(full.substring(dot + 1)).append(" {\n");
         fields.forEach((id, type) -> b.append("\n    @FXML\n    private ").append(type).append(' ').append(id).append(";\n"));
         b.append("\n    @FXML\n    private void initialize() {\n    }\n");
-        actions.forEach(a -> b.append("\n    @FXML\n    private void ").append(a).append("(ActionEvent event) {\n    }\n"));
+        actions.forEach((a, to) -> {
+            b.append("\n    @FXML\n    private void ").append(a).append("(ActionEvent event)");
+            if (to.isEmpty()) b.append(" {\n    }\n");
+            else b.append(" throws IOException {\n        Node source = (Node) event.getSource();\n        source.getScene().setRoot(FXMLLoader.load(getClass().getResource(\"")
+                    .append(to.replace("\\", "\\\\").replace("\"", "\\\"")).append("\")));\n    }\n");
+        });
         return b.append("}\n").toString();
     }
 }

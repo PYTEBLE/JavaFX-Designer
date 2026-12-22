@@ -61,13 +61,20 @@ public final class Canvas extends Pane {
     private double panX, panY;
     private int docIdentity = -1;
     private TextField inline;
+    private Element inlineFor;
 
     // Laufende Mausgeste
-    private enum Mode { NONE, PRESSED, MOVE, DROP, RESIZE, FRAME, PAN }
+    private enum Mode { NONE, PRESSED, MOVE, DROP, RESIZE, FRAME, PAN, BAND }
 
     private Mode mode = Mode.NONE;
     private Point2D start;
     private Element active;
+    /** Alles, was die laufende Geste bewegt; {@link #active} ist das Element unter der Maus. */
+    private List<Element> moving = List.of();
+    private final Map<Element, Map<String, String>> startAll = new LinkedHashMap<>();
+    /** Klick ohne Ziehen: Element dazu- oder wegnehmen, oder aus einer Gruppe nur dieses wählen. */
+    private Runnable onClick;
+    private List<Element> bandBase = List.of();
     private String handle;
     private Map<String, String> startAttrs;
     private Bounds startBounds;
@@ -280,6 +287,11 @@ public final class Canvas extends Pane {
             }
         });
 
+        List<Element> all = studio.selection();
+        if (all.size() > 1) {
+            group(all);
+            return;
+        }
         Element sel = studio.selected();
         if (sel == null) return;
         Bounds b = boundsOf(sel);
@@ -292,20 +304,43 @@ public final class Canvas extends Pane {
         if (sel.parent != null && boundsOf(sel.parent) != null) marks.getChildren().add(rect(boundsOf(sel.parent), "outline-parent"));
         spaces(sel);
         marks.getChildren().add(rect(b, "outline"));
-
-        Label tag = new Label(sel.type + "  " + Studio.fmt(Math.round(b.getWidth() / z)) + " × " + Studio.fmt(Math.round(b.getHeight() / z)));
-        tag.getStyleClass().add("mark-tag");
-        marks.getChildren().add(tag);
-        tag.applyCss();
-        tag.autosize();
-        double ty = b.getMinY() - tag.getHeight() - 2;
-        tag.relocate(Math.max(free.getLeft() + 2, b.getMinX() - 1), ty < free.getTop() ? b.getMaxY() + 3 : ty);
+        tag(sel.type + "  " + Studio.fmt(Math.round(b.getWidth() / z)) + " × " + Studio.fmt(Math.round(b.getHeight() / z)), b);
 
         for (Map.Entry<String, Point2D> h : handles(sel, b).entrySet()) {
             Rectangle k = new Rectangle(h.getValue().getX() - 4, h.getValue().getY() - 4, 8, 8);
             k.getStyleClass().add("handle");
             marks.getChildren().add(k);
         }
+    }
+
+    /** Mehrere Elemente: jedes umrandet, dazu der gemeinsame Rahmen, auf den sich das Ausrichten bezieht. */
+    private void group(List<Element> all) {
+        Bounds frame = null;
+        for (Element e : all) {
+            Bounds b = boundsOf(e);
+            if (b == null) continue;
+            marks.getChildren().add(rect(b, "outline"));
+            frame = union(frame, b);
+        }
+        if (frame == null) return;
+        marks.getChildren().add(rect(new BoundingBox(frame.getMinX() - 5, frame.getMinY() - 5, frame.getWidth() + 10, frame.getHeight() + 10), "outline-parent"));
+        tag(all.size() + " Elemente", new BoundingBox(frame.getMinX() - 5, frame.getMinY() - 5, frame.getWidth() + 10, frame.getHeight() + 10));
+    }
+
+    private void tag(String text, Bounds b) {
+        Label tag = new Label(text);
+        tag.getStyleClass().add("mark-tag");
+        marks.getChildren().add(tag);
+        tag.applyCss();
+        tag.autosize();
+        double ty = b.getMinY() - tag.getHeight() - 2;
+        tag.relocate(Math.max(free.getLeft() + 2, b.getMinX() - 1), ty < free.getTop() ? b.getMaxY() + 3 : ty);
+    }
+
+    private static Bounds union(Bounds a, Bounds b) {
+        if (a == null) return b;
+        double x = Math.min(a.getMinX(), b.getMinX()), y = Math.min(a.getMinY(), b.getMinY());
+        return new BoundingBox(x, y, Math.max(a.getMaxX(), b.getMaxX()) - x, Math.max(a.getMaxY(), b.getMaxY()) - y);
     }
 
     /** Legt Innenabstand und Zwischenräume des gewählten Behälters als Farbflächen über den Entwurf. */
@@ -371,7 +406,7 @@ public final class Canvas extends Pane {
 
     private String handleAt(double x, double y) {
         Element sel = studio.selected();
-        Bounds b = sel == null ? null : boundsOf(sel);
+        Bounds b = sel == null || studio.selection().size() > 1 ? null : boundsOf(sel);
         if (b == null) return null;
         String best = null;
         double nearest = 9;
@@ -421,6 +456,7 @@ public final class Canvas extends Pane {
             closeInline(true);
         }
         start = new Point2D(e.getX(), e.getY());
+        onClick = null;
         if (e.getButton() == MouseButton.MIDDLE) {
             mode = Mode.PAN;
             startW = panX;
@@ -437,29 +473,47 @@ public final class Canvas extends Pane {
         handle = handleAt(e.getX(), e.getY());
         if (handle != null) {
             mode = Mode.RESIZE;
-            begin(studio.selected());
+            begin(studio.selected(), List.of(studio.selected()));
             return;
         }
         Element h = hit(e.getX(), e.getY());
         // Ein Griff auf die Auswahl verschiebt sie, auch wenn darin andere Elemente liegen (Alt gedrückt).
-        if (e.isAltDown() && studio.selected() != null && h != null && h.isWithin(studio.selected())) h = studio.selected();
-        studio.select(h);
-        if (h != null && e.getClickCount() == 2) {
+        if (e.isAltDown() && h != null) for (Element s : studio.selection()) if (h.isWithin(s)) h = s;
+        boolean more = e.isShiftDown() || e.isShortcutDown();
+        if (h == null || h == studio.doc().root) {
+            // Vom Hintergrund aus zieht die Maus einen Rahmen auf.
+            bandBase = more ? studio.selection() : List.of();
+            if (!more) studio.select(h);
+            mode = Mode.BAND;
+            return;
+        }
+        Element target = h;
+        if (more) onClick = () -> studio.toggle(target);
+        else if (studio.selection().contains(h) && studio.selection().size() > 1) onClick = () -> studio.select(target);
+        else studio.select(h);
+        if (e.getClickCount() == 2 && !more) {
+            onClick = null;
+            studio.select(h);
             editText(h);
             return;
         }
-        if (h != null && h != studio.doc().root) {
-            mode = Mode.PRESSED;
-            begin(h);
-        }
+        mode = Mode.PRESSED;
+        begin(h, studio.selection().contains(h) ? studio.selection() : List.of(h));
     }
 
-    private void begin(Element e) {
+    private void begin(Element e, List<Element> all) {
         studio.endGesture();
         active = e;
-        startAttrs = new LinkedHashMap<>(e.attrs);
+        moving = all;
+        startAll.clear();
+        startBounds = null;
+        for (Element m : all) {
+            startAll.put(m, new LinkedHashMap<>(m.attrs));
+            Node n = studio.rendered().node(m);
+            if (n != null) startBounds = union(startBounds, n.getBoundsInParent());
+        }
+        startAttrs = startAll.get(e);
         Node n = studio.rendered().node(e);
-        startBounds = n == null ? null : n.getBoundsInParent();
         if (n != null) {
             startW = n.getLayoutBounds().getWidth();
             startH = n.getLayoutBounds().getHeight();
@@ -485,13 +539,16 @@ public final class Canvas extends Pane {
             }
             case PRESSED -> {
                 if (Math.hypot(dx, dy) < 5) return;
-                mode = Studio.isFree(active.parent) && !e.isShiftDown() ? Mode.MOVE : Mode.DROP;
+                onClick = null;
+                if (!studio.selection().contains(active)) studio.select(active);
+                boolean together = moving.stream().allMatch(m -> m.parent == active.parent);
+                mode = Studio.isFree(active.parent) && together && !e.isShiftDown() ? Mode.MOVE : Mode.DROP;
                 dragged(e);
             }
             case MOVE -> {
                 Element over = hitContainer(e.getX(), e.getY());
                 // Verlässt das Element seinen freien Behälter, wird daraus ein Umhängen.
-                if (over != null && over != active.parent && !over.isWithin(active) && !active.parent.isWithin(over)) previewMove(e);
+                if (over != null && over != active.parent && moving.stream().noneMatch(over::isWithin) && !active.parent.isWithin(over)) previewMove(e);
                 else {
                     clearDrop();
                     moveFree(dx / z, dy / z, e.isShortcutDown());
@@ -499,18 +556,35 @@ public final class Canvas extends Pane {
             }
             case DROP -> previewMove(e);
             case RESIZE -> resizeActive(dx / z, dy / z, e.isShortcutDown());
+            case BAND -> band(e.getX(), e.getY());
             default -> { }
         }
     }
 
+    /** Wählt, was ganz im Rahmen liegt. Bei Behältern reicht der Behälter selbst. */
+    private void band(double x, double y) {
+        if (start.distance(x, y) < 5) return;
+        Bounds area = new BoundingBox(Math.min(x, start.getX()), Math.min(y, start.getY()), Math.abs(x - start.getX()), Math.abs(y - start.getY()));
+        List<Element> in = new ArrayList<>(bandBase);
+        studio.doc().root.children.forEach(c -> inside(c, area, in));
+        studio.select(in.isEmpty() ? List.of() : in);
+        guides.getChildren().setAll(rect(area, "band"));
+    }
+
+    private void inside(Element e, Bounds area, List<Element> in) {
+        Bounds b = boundsOf(e);
+        if (b != null && area.contains(b)) in.add(e);
+        else e.children.forEach(c -> inside(c, area, in));
+    }
+
     private Element hitContainer(double x, double y) {
-        Element h = hitExcept(studio.doc().root, x, y, active);
+        Element h = hitExcept(studio.doc().root, x, y, moving);
         while (h != null && (Catalog.get(h.type) == null || !Catalog.get(h.type).isContainer())) h = h.parent;
         return h;
     }
 
-    private Element hitExcept(Element e, double x, double y, Element skip) {
-        if (e == skip) return null;
+    private Element hitExcept(Element e, double x, double y, List<Element> skip) {
+        if (skip.contains(e)) return null;
         for (int i = e.children.size() - 1; i >= 0; i--) {
             Element f = hitExcept(e.children.get(i), x, y, skip);
             if (f != null) return f;
@@ -521,7 +595,8 @@ public final class Canvas extends Pane {
 
     private void previewMove(MouseEvent e) {
         overlay.setCursor(Cursor.CLOSED_HAND);
-        drop = findDrop(Catalog.kindOf(active), active, e.getX(), e.getY());
+        Catalog.Kind kind = Catalog.kindOf(active);
+        drop = moving.stream().allMatch(m -> Catalog.kindOf(m) == kind) ? findDrop(kind, moving, e.getX(), e.getY()) : null;
         showDrop(drop);
     }
 
@@ -533,44 +608,45 @@ public final class Canvas extends Pane {
         if (drop != null && (done == Mode.DROP || done == Mode.MOVE)) {
             Drop d = drop;
             drop = null;
-            studio.move(active, d.container, d.slot, d.index, d.attrs);
+            studio.move(moving, d.container, d.slot, d.index, places(d));
         }
         drop = null;
+        if (done == Mode.PRESSED && onClick != null) onClick.run();
+        onClick = null;
         studio.endGesture();
+    }
+
+    /** Plätze für alle bewegten Elemente. In freien Behältern bleibt ihre Lage zueinander erhalten. */
+    private List<Map<String, String>> places(Drop d) {
+        List<Map<String, String>> out = new ArrayList<>();
+        Bounds first = studio.rendered().node(active) == null ? null : boundsOf(active);
+        for (Element m : moving) {
+            Bounds b = boundsOf(m);
+            if (m == active || !Studio.isFree(d.container) || first == null || b == null) {
+                out.add(moving.size() > 1 && d.container.type.equals("GridPane") ? cell(d, moving.indexOf(m)) : d.attrs);
+                continue;
+            }
+            out.add(Map.of("layoutX", Studio.fmt(Math.max(0, Studio.num(d.attrs, "layoutX") + (b.getMinX() - first.getMinX()) / zoom.get())),
+                    "layoutY", Studio.fmt(Math.max(0, Studio.num(d.attrs, "layoutY") + (b.getMinY() - first.getMinY()) / zoom.get()))));
+        }
+        return out;
+    }
+
+    private static Map<String, String> cell(Drop d, int i) {
+        Map<String, String> m = new LinkedHashMap<>(d.attrs);
+        m.put("GridPane.rowIndex", String.valueOf((int) Studio.num(d.attrs, "GridPane.rowIndex") + i));
+        return m;
     }
 
     private void moveFree(double dx, double dy, boolean noSnap) {
         if (startBounds == null) return;
         guides.getChildren().clear();
         double[] s = noSnap ? new double[] {dx, dy} : snap(dx, dy);
-        String key = "move" + active.uid;
-        Element e = active;
-        studio.edit(key, () -> {
-            if (e.parent.type.equals("AnchorPane")) {
-                shift(e, "AnchorPane.leftAnchor", "AnchorPane.rightAnchor", "layoutX", startBounds.getMinX(), s[0]);
-                shift(e, "AnchorPane.topAnchor", "AnchorPane.bottomAnchor", "layoutY", startBounds.getMinY(), s[1]);
-            } else {
-                e.set("layoutX", Studio.fmt(num("layoutX") + s[0]));
-                e.set("layoutY", Studio.fmt(num("layoutY") + s[1]));
-            }
-        });
+        studio.edit("move" + active.uid, () -> moving.forEach(m -> Studio.shift(m, startAll.get(m), s[0], s[1])));
     }
 
     private double num(String k) {
-        try {
-            return Double.parseDouble(startAttrs.getOrDefault(k, "0"));
-        } catch (NumberFormatException e) {
-            return 0;
-        }
-    }
-
-    private void shift(Element e, String near, String far, String free, double at, double d) {
-        if (startAttrs.get(near) == null && startAttrs.get(far) == null) {
-            e.set(free, Studio.fmt(num(free) + d));
-            return;
-        }
-        if (startAttrs.get(near) != null) e.set(near, Studio.fmt(num(near) + d));
-        if (startAttrs.get(far) != null) e.set(far, Studio.fmt(num(far) - d));
+        return Studio.num(startAttrs, k);
     }
 
     /** Rastet an Kanten und Mitten der Geschwister und des Behälters ein, sonst am 8er-Raster. */
@@ -582,7 +658,7 @@ public final class Canvas extends Pane {
             ys.addAll(List.of(0.0, r.getHeight() / 2, r.getHeight()));
         }
         for (Element c : active.parent.children) {
-            Node n = c == active ? null : studio.rendered().node(c);
+            Node n = moving.contains(c) ? null : studio.rendered().node(c);
             if (n == null) continue;
             Bounds b = n.getBoundsInParent();
             xs.addAll(List.of(b.getMinX(), b.getCenterX(), b.getMaxX()));
@@ -650,14 +726,20 @@ public final class Canvas extends Pane {
     public void previewNew(Catalog.Kind kind, double sceneX, double sceneY) {
         Point2D p = overlay.sceneToLocal(sceneX, sceneY);
         boolean covered = p.getX() < free.getLeft() || p.getY() < free.getTop() || p.getX() > getWidth() - free.getRight() || p.getY() > getHeight() - free.getBottom();
-        drop = covered ? null : findDrop(kind, null, p.getX(), p.getY());
+        drop = covered ? null : findDrop(kind, List.of(), p.getX(), p.getY());
         showDrop(drop);
     }
 
     public boolean dropNew(Element fresh) {
+        return dropNew(fresh, () -> { });
+    }
+
+    /** @param before läuft im selben Schritt, etwa um Stile des Bausteins zu ergänzen */
+    public boolean dropNew(Element fresh, Runnable before) {
         Drop d = drop;
         clearDrop();
         if (d == null) return false;
+        before.run();
         studio.insert(fresh, d.container, d.slot, d.index, d.attrs);
         return true;
     }
@@ -681,7 +763,7 @@ public final class Canvas extends Pane {
         l.relocate(clamp(d.mark.getMinX(), free.getLeft(), Math.max(free.getLeft(), getWidth() - free.getRight() - l.getWidth())), Math.max(free.getTop(), d.mark.getMinY() - l.getHeight() - 4));
     }
 
-    private Drop findDrop(Catalog.Kind kind, Element moving, double x, double y) {
+    private Drop findDrop(Catalog.Kind kind, List<Element> moving, double x, double y) {
         Element h = hitExcept(studio.doc().root, x, y, moving);
         for (Element c = h; c != null; c = c.parent) {
             Drop d = dropIn(c, kind, moving, x, y);
@@ -690,12 +772,12 @@ public final class Canvas extends Pane {
         return null;
     }
 
-    private Drop dropIn(Element c, Catalog.Kind kind, Element moving, double x, double y) {
+    private Drop dropIn(Element c, Catalog.Kind kind, List<Element> moving, double x, double y) {
         Catalog.Type t = Catalog.get(c.type);
         Bounds area = boundsOf(c);
         if (t == null || area == null) return null;
         List<Catalog.Slot> open = t.slots().stream().filter(s -> Catalog.accepts(s, kind))
-                .filter(s -> s.many() || c.childrenIn(s.name()).stream().allMatch(k -> k == moving)).toList();
+                .filter(s -> s.many() || moving.size() < 2 && c.childrenIn(s.name()).stream().allMatch(moving::contains)).toList();
         if (open.isEmpty()) {
             // Reiter haben selbst keine Fläche; der sichtbare nimmt das Element an.
             if (c.type.equals("TabPane") && kind == Catalog.Kind.NODE && studio.rendered().node(c) instanceof javafx.scene.control.TabPane tp) {
@@ -752,7 +834,7 @@ public final class Canvas extends Pane {
     }
 
     /** Einfügestelle zwischen Geschwistern, die in einer Reihe, Spalte oder im Fluss liegen. */
-    private Drop line(Element c, Catalog.Slot s, Element moving, Bounds area, double x, double y, String in) {
+    private Drop line(Element c, Catalog.Slot s, List<Element> moving, Bounds area, double x, double y, String in) {
         List<Element> kids = c.childrenIn(s.name());
         boolean vertical = switch (c.type) {
             case "VBox", "Accordion", "StackPane" -> true;
@@ -764,7 +846,7 @@ public final class Canvas extends Pane {
         Bounds prev = null, next = null;
         for (int i = 0; i < kids.size(); i++) {
             Bounds b = boundsOf(kids.get(i));
-            if (b == null || kids.get(i) == moving) {
+            if (b == null || moving.contains(kids.get(i))) {
                 if (index == i) index = i + 1;
                 continue;
             }
@@ -821,6 +903,7 @@ public final class Canvas extends Pane {
         }
         TextField f = new TextField(old == null ? "" : old);
         inline = f;
+        inlineFor = e;
         f.getStyleClass().add("inline-edit");
         f.setManaged(false);
         overlay.getChildren().add(f);
@@ -844,7 +927,7 @@ public final class Canvas extends Pane {
         if (f == null) return;
         inline = null;
         overlay.getChildren().remove(f);
-        Element e = studio.selected();
+        Element e = inlineFor;
         if (keep && e != null) studio.setAttr(e, "text", designer.model.FxmlWriter.literal(f.getText()));
         overlay.requestFocus();
     }

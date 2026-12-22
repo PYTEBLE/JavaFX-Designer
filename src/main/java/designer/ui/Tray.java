@@ -1,10 +1,12 @@
 package designer.ui;
 
+import designer.Blocks;
 import designer.Studio;
 import designer.model.Catalog;
 import designer.model.Doc;
 import designer.model.Element;
 import designer.model.Rendered;
+import designer.model.Sheet;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,12 +15,18 @@ import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
 import javafx.scene.Group;
 import javafx.scene.Node;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
@@ -42,8 +50,13 @@ public final class Tray extends BorderPane {
     private Label ghost;
     private boolean compact;
     private Node jumpList;
+    private final Blocks blocks;
+    private final HBox ownRow = new HBox();
+    private final VBox own;
+    private Button ownJump;
 
-    public Tray(Studio studio, Canvas canvas, Pane ghostLayer) {
+    public Tray(Studio studio, Canvas canvas, Pane ghostLayer, Blocks blocks) {
+        this.blocks = blocks;
         this.studio = studio;
         this.canvas = canvas;
         this.ghostLayer = ghostLayer;
@@ -53,7 +66,7 @@ public final class Tray extends BorderPane {
         search.getStyleClass().add("s-field");
         search.textProperty().addListener(o -> filter());
         search.setOnAction(e -> tiles.stream().filter(Node::isVisible).findFirst().ifPresent(t -> {
-            studio.add(Catalog.create(t.type.name()));
+            t.add();
             search.clear();
         }));
         // Als Filter, weil das Textfeld Escape sonst selbst verbraucht.
@@ -65,6 +78,13 @@ public final class Tray extends BorderPane {
             }
         });
         strip.getStyleClass().add("tray-strip");
+        Label mine = new Label("Eigene");
+        mine.getStyleClass().add("tray-head");
+        mine.setMinWidth(Region.USE_PREF_SIZE);
+        ownRow.getStyleClass().add("tray-row");
+        own = new VBox(mine, ownRow);
+        own.getStyleClass().add("tray-group");
+        strip.getChildren().add(own);
         for (Catalog.Group g : Catalog.Group.values()) {
             Label head = new Label(g.label);
             head.getStyleClass().add("tray-head");
@@ -72,7 +92,8 @@ public final class Tray extends BorderPane {
             HBox row = new HBox();
             row.getStyleClass().add("tray-row");
             for (Catalog.Type t : Catalog.in(g)) {
-                Tile tile = new Tile(t);
+                Tile tile = new Tile(t.label(), t.name(), t.kind(), picture(t));
+                tile.make = () -> Catalog.create(t.name());
                 tiles.add(tile);
                 row.getChildren().add(tile);
             }
@@ -97,22 +118,68 @@ public final class Tray extends BorderPane {
         });
         FlowPane jumps = new FlowPane();
         jumps.getStyleClass().add("tray-jumps");
-        for (int i = 0; i < Catalog.Group.values().length; i++) {
+        for (int i = 0; i <= Catalog.Group.values().length; i++) {
             Node target = strip.getChildren().get(i);
-            Button b = Inspector.button(Catalog.Group.values()[i].label, () -> {
+            Button b = Inspector.button(i == 0 ? "Eigene" : Catalog.Group.values()[i - 1].label, () -> {
                 search.clear();
                 double extra = strip.getWidth() - scroll.getViewportBounds().getWidth();
                 if (extra > 0) scroll.setHvalue(Math.min(1, target.getBoundsInParent().getMinX() / extra));
             });
             b.getStyleClass().add("jump");
             jumps.getChildren().add(b);
+            if (i == 0) ownJump = b;
         }
-        jumps.setPrefWrapLength(190);
+        jumps.setPrefWrapLength(222);
         jumpList = jumps;
         VBox left = new VBox(search, jumps);
         left.getStyleClass().add("tray-search");
         setLeft(left);
         setCenter(scroll);
+        blocks.onChange(this::own);
+        own();
+    }
+
+    /** Baut die eigenen Bausteine neu auf, nachdem einer dazukam oder wegfiel. */
+    private void own() {
+        tiles.removeIf(t -> t.block != null);
+        ownRow.getChildren().clear();
+        List<Tile> mine = new ArrayList<>();
+        for (Blocks.Block b : blocks.all()) {
+            Tile t = new Tile(b.name(), "Rechtsklick löscht", Catalog.kindOf(b.element()), picture(b));
+            t.make = b::create;
+            t.block = b;
+            mine.add(t);
+            MenuItem away = new MenuItem("„" + b.name() + "“ löschen");
+            away.setOnAction(e -> remove(b));
+            ContextMenu menu = new ContextMenu(away);
+            t.setOnContextMenuRequested(e -> {
+                menu.show(t, e.getScreenX(), e.getScreenY());
+                e.consume();
+            });
+        }
+        tiles.addAll(0, mine);
+        ownRow.getChildren().addAll(mine);
+        ownJump.setVisible(!mine.isEmpty());
+        ownJump.setManaged(!mine.isEmpty());
+        boolean c = compact;
+        compact = !c;
+        setCompact(c);
+        filter();
+    }
+
+    private void remove(Blocks.Block b) {
+        ButtonType yes = new ButtonType("Löschen", ButtonBar.ButtonData.OK_DONE), no = new ButtonType("Abbrechen", ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert a = new Alert(Alert.AlertType.CONFIRMATION, "Den Baustein „" + b.name() + "“ löschen? In deinen Fenstern bleibt er, wo er schon eingefügt ist.", yes, no);
+        a.initOwner(getScene().getWindow());
+        a.setTitle("JavaFX Designer");
+        a.setHeaderText(null);
+        a.setGraphic(null);
+        if (a.showAndWait().filter(x -> x == yes).isEmpty()) return;
+        try {
+            blocks.delete(b.name());
+        } catch (IOException e) {
+            studio.say("Löschen ging nicht: " + e.getMessage());
+        }
     }
 
     public void focusSearch() {
@@ -136,7 +203,7 @@ public final class Tray extends BorderPane {
     private void filter() {
         String q = search.getText().trim().toLowerCase(Locale.GERMAN);
         for (Tile t : tiles) {
-            boolean show = q.isEmpty() || t.type.name().toLowerCase(Locale.ROOT).contains(q) || t.type.label().toLowerCase(Locale.GERMAN).contains(q);
+            boolean show = q.isEmpty() || t.block == null && t.sub.toLowerCase(Locale.ROOT).contains(q) || t.label.toLowerCase(Locale.GERMAN).contains(q);
             t.setVisible(show);
             t.setManaged(show);
         }
@@ -153,31 +220,36 @@ public final class Tray extends BorderPane {
     }
 
     private final class Tile extends VBox {
-        final Catalog.Type type;
+        final String label, sub;
         final StackPane picture = new StackPane();
+        java.util.function.Supplier<Element> make;
+        /** Gesetzt bei eigenen Bausteinen. */
+        Blocks.Block block;
         private boolean dragged;
 
-        Tile(Catalog.Type type) {
-            this.type = type;
+        Tile(String label, String sub, Catalog.Kind kind, Node shown) {
+            this.label = label;
+            this.sub = sub;
             getStyleClass().add("tile");
             setFocusTraversable(true);
-            setAccessibleText(type.label() + ", " + type.name());
+            setAccessibleText(label + ", " + sub);
             setAccessibleRole(javafx.scene.AccessibleRole.BUTTON);
             picture.getStyleClass().add("tile-picture");
             picture.setMinHeight(44);
             picture.setPrefHeight(44);
-            picture.getChildren().add(preview());
-            Label name = new Label(type.label());
+            picture.getChildren().add(shown);
+            Label name = new Label(label);
             name.getStyleClass().add("tile-name");
-            Label cls = new Label(type.name());
+            Label cls = new Label(sub);
             cls.getStyleClass().add("tile-class");
             setAlignment(Pos.BOTTOM_LEFT);
             getChildren().addAll(picture, name, cls);
             setOnMousePressed(e -> dragged = false);
             setOnMouseDragged(e -> {
+                if (!e.isPrimaryButtonDown()) return;
                 dragged = true;
                 if (ghost == null) {
-                    ghost = new Label(type.label());
+                    ghost = new Label(label);
                     ghost.getStyleClass().add("ghost");
                     ghost.setMouseTransparent(true);
                     ghost.setManaged(false);
@@ -187,61 +259,86 @@ public final class Tray extends BorderPane {
                 }
                 var p = ghostLayer.sceneToLocal(e.getSceneX(), e.getSceneY());
                 ghost.relocate(p.getX() + 14, p.getY() + 12);
-                canvas.previewNew(type.kind(), e.getSceneX(), e.getSceneY());
+                canvas.previewNew(kind, e.getSceneX(), e.getSceneY());
             });
             setOnMouseReleased(e -> {
+                if (e.getButton() != MouseButton.PRIMARY) return;
                 ghostLayer.getChildren().remove(ghost);
                 ghost = null;
-                boolean done = !dragged || canvas.dropNew(Catalog.create(type.name()));
-                if (!dragged) studio.add(Catalog.create(type.name()));
+                boolean[] placed = {true};
+                if (!dragged) add();
+                else studio.together(() -> placed[0] = canvas.dropNew(make.get(), this::styles));
+                boolean done = placed[0];
                 if (done) search.clear();
                 else if (!contains(e.getX(), e.getY())) {
-                    studio.say("Hier passt „" + type.label() + "“ nicht hin. Lass es über einem Behälter im Fenster los.");
+                    studio.say("Hier passt „" + label + "“ nicht hin. Lass es über einem Behälter im Fenster los.");
                 }
             });
             setOnKeyPressed(e -> {
                 if (e.getCode() == KeyCode.ENTER || e.getCode() == KeyCode.SPACE) {
-                    studio.add(Catalog.create(type.name()));
+                    add();
+                    e.consume();
+                } else if (e.getCode() == KeyCode.DELETE && block != null) {
+                    remove(block);
                     e.consume();
                 }
             });
         }
 
-        private Node preview() {
-            if (type.group() == Catalog.Group.LAYOUT && Diagram.has(type.name())) return new Diagram(type.name());
-            Element e = Catalog.create(type.name());
-            if (type.group() == Catalog.Group.PART) {
-                Label l = new Label("+");
-                l.getStyleClass().add("tile-plus");
-                return l;
-            }
-            if (type.name().equals("ImageView")) return new Diagram("ImageView");
-            try {
-                Element box = new Element("StackPane").add("children", e);
-                Node n = Rendered.of(new Doc(box)).root;
-                Group g = new Group(n);
-                // Die Vorschau soll wie im Entwurf aussehen, nicht wie der Editor.
-                n.getStyleClass().add("root");
-                n.setStyle("-fx-font-family: System; -fx-font-size: 12px; -fx-background-color: transparent;");
-                g.setMouseTransparent(true);
-                g.setFocusTraversable(false);
-                n.setDisable(false);
-                Scale s = new Scale(1, 1);
-                g.getTransforms().add(s);
-                Group outer = new Group(g);
-                n.lookupAll("*").forEach(x -> x.setFocusTraversable(false));
-                g.layoutBoundsProperty().addListener((o, a, b) -> shrink(s, b));
-                return outer;
-            } catch (IOException x) {
-                return new Label(type.name());
-            }
+        void add() {
+            studio.together(() -> {
+                styles();
+                studio.add(make.get());
+            });
         }
 
-        private void shrink(Scale s, Bounds b) {
-            double k = Math.min(1, Math.min(104 / Math.max(1, b.getWidth()), 42 / Math.max(1, b.getHeight())));
-            s.setX(k);
-            s.setY(k);
+        /** Bringt die Stilklassen eines eigenen Bausteins ins Projekt mit, wenn sie dort fehlen. */
+        private void styles() {
+            if (block == null || block.css().isBlank()) return;
+            Sheet sheet = studio.doc().sheet;
+            studio.shared(null, () -> sheet.text = Blocks.merge(sheet.text, block));
         }
+    }
+
+    private static Node picture(Catalog.Type type) {
+        if (type.group() == Catalog.Group.LAYOUT && Diagram.has(type.name())) return new Diagram(type.name());
+        if (type.group() == Catalog.Group.PART) {
+            Label l = new Label("+");
+            l.getStyleClass().add("tile-plus");
+            return l;
+        }
+        if (type.name().equals("ImageView")) return new Diagram("ImageView");
+        return picture(new Doc(new Element("StackPane").add("children", Catalog.create(type.name()))), type.name());
+    }
+
+    private static Node picture(Blocks.Block b) {
+        return picture(b.picture(), b.name());
+    }
+
+    private static Node picture(Doc doc, String fallback) {
+        try {
+            Node n = Rendered.of(doc).root;
+            Group g = new Group(n);
+            // Die Vorschau soll wie im Entwurf aussehen, nicht wie der Editor.
+            n.getStyleClass().add("root");
+            n.setStyle("-fx-font-family: System; -fx-font-size: 12px; -fx-background-color: transparent;");
+            g.setMouseTransparent(true);
+            g.setFocusTraversable(false);
+            Scale s = new Scale(1, 1);
+            g.getTransforms().add(s);
+            Group outer = new Group(g);
+            n.lookupAll("*").forEach(x -> x.setFocusTraversable(false));
+            g.layoutBoundsProperty().addListener((o, a, b) -> shrink(s, b));
+            return outer;
+        } catch (IOException x) {
+            return new Label(fallback);
+        }
+    }
+
+    private static void shrink(Scale s, Bounds b) {
+        double k = Math.min(1, Math.min(104 / Math.max(1, b.getWidth()), 42 / Math.max(1, b.getHeight())));
+        s.setX(k);
+        s.setY(k);
     }
 
     /** Behälter haben kein eigenes Aussehen; das Schema zeigt, wie sie ihre Kinder anordnen. */

@@ -23,7 +23,8 @@ public final class App extends Application {
         stage.setMinHeight(540);
         stage.getIcons().add(new Image(App.class.getResourceAsStream("/designer/icon.png")));
         stage.setOnCloseRequest(e -> {
-            if (!shell.saveFirst()) e.consume();
+            if (shell.saveFirst()) shell.closed();
+            else e.consume();
         });
         shell.showStart(true);
         stage.show();

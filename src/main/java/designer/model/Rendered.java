@@ -34,12 +34,34 @@ public final class Rendered {
             throw new IOException(reason(e), e);
         }
         if (!(loaded instanceof Parent p)) throw new IOException("Das oberste Element muss ein Behälter sein.");
+        style(doc, p);
         Rendered r = new Rendered(p);
         doc.root.walk(e -> {
             Object o = loader.getNamespace().get(FxmlWriter.designId(e));
             if (o != null) r.objects.put(e.uid, o);
         });
         return r;
+    }
+
+    /** Hängt die gemeinsame Vorlage an ihrer Stelle in der Reihenfolge an. */
+    private static void style(Doc doc, Parent p) {
+        int at = 0;
+        for (String ref : Sheet.references(doc.root)) {
+            if (doc.sheet.name.equals(Sheet.local(ref))) {
+                if (doc.sheet.text.isBlank()) return;
+                Path file = doc.sheet.file;
+                String css = file == null ? doc.sheet.text : Css.absolute(doc.sheet.text, file.toAbsolutePath().getParent().toUri());
+                p.getStylesheets().add(Math.min(at, p.getStylesheets().size()), "data:text/css;charset=UTF-8;base64," + java.util.Base64.getEncoder().encodeToString(css.getBytes(StandardCharsets.UTF_8)));
+                return;
+            }
+            at++;
+        }
+    }
+
+    /** Zeigt Elemente dieser Art so, als läge gerade die Maus darauf; nur für die Leinwand. */
+    public void force(Element e, String state) {
+        if (state.isEmpty() || !(object(e) instanceof Node n)) return;
+        n.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass(state.substring(1)), true);
     }
 
     private static URL base(Doc doc) throws IOException {

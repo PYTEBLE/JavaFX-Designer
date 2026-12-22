@@ -14,7 +14,12 @@ public final class Doc {
     public Element root;
     public String controller;
     public boolean fxRoot;
+    /** Wo der Entwurf zuletzt gespeichert wurde; null, solange es keine Datei gibt. */
     public Path file;
+    /** Name im Projekt und beim nächsten Speichern, immer mit Endung. */
+    public String title = "Unbenannt.fxml";
+    /** Die gemeinsame Stilvorlage des Projekts. */
+    public Sheet sheet = new Sheet();
     /** Importe der geöffneten Datei; eigene Klassen des Projekts bleiben so erhalten. */
     public final Set<String> imports = new TreeSet<>();
 
@@ -69,6 +74,6 @@ public final class Doc {
     }
 
     public String name() {
-        return file == null ? "Unbenannt.fxml" : file.getFileName().toString();
+        return title;
     }
 }

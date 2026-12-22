@@ -21,13 +21,17 @@ import javafx.scene.layout.VBox;
 
 /** Das FXML als bedienbare Gliederung: Was hier steht, steht so auch in der Datei. */
 public final class Structure extends StackPane {
+    public enum View { TREE, SOURCE, CSS }
+
     private final Studio studio;
     private final VBox rows = new VBox();
     private final ScrollPane scroll = new ScrollPane(rows);
     private final TextArea source = new TextArea();
+    private final TextArea css = new TextArea();
     private final List<Row> list = new ArrayList<>();
     private Row over;
     private String where;
+    private boolean collapse;
 
     public Structure(Studio studio) {
         this.studio = studio;
@@ -39,16 +43,30 @@ public final class Structure extends StackPane {
         source.getStyleClass().add("source");
         source.setAccessibleText("FXML-Quelltext");
         source.setVisible(false);
-        getChildren().addAll(scroll, source);
+        css.getStyleClass().add("source");
+        css.setAccessibleText("Gemeinsame CSS-Datei");
+        css.setPromptText("Noch keine gemeinsamen Stile.\n\nHier kannst du CSS auch von Hand schreiben, es wirkt sofort in allen Fenstern:\n\n.button:hover {\n    -fx-background-color: #1f6feb;\n}");
+        css.setVisible(false);
+        css.textProperty().addListener(o -> typed());
+        getChildren().addAll(scroll, source, css);
         studio.onDocument(this::rebuild);
         studio.onSelection(this::mark);
         rebuild();
     }
 
-    public void showSource(boolean on) {
-        source.setVisible(on);
-        scroll.setVisible(!on);
-        if (on) source.setText(FxmlWriter.export(studio.doc()));
+    /** Zeigt die Gliederung, das FXML oder die gemeinsame CSS-Datei. */
+    public void show(View v) {
+        scroll.setVisible(v == View.TREE);
+        source.setVisible(v == View.SOURCE);
+        css.setVisible(v == View.CSS);
+        if (v == View.SOURCE) source.setText(FxmlWriter.export(studio.doc()));
+        if (v == View.CSS) css.setText(studio.doc().sheet.text);
+    }
+
+    private void typed() {
+        String now = css.getText();
+        if (!css.isVisible() || now.equals(studio.doc().sheet.text)) return;
+        studio.shared("css", () -> studio.doc().sheet.text = now);
     }
 
     private void rebuild() {
@@ -62,6 +80,11 @@ public final class Structure extends StackPane {
             source.setText(FxmlWriter.export(studio.doc()));
             source.setScrollTop(top);
         }
+        if (css.isVisible() && !css.getText().equals(studio.doc().sheet.text)) {
+            double top = css.getScrollTop();
+            css.setText(studio.doc().sheet.text);
+            css.setScrollTop(top);
+        }
         mark();
     }
 
@@ -74,9 +97,9 @@ public final class Structure extends StackPane {
 
     private void mark() {
         for (Row r : list) {
-            boolean on = r.element == studio.selected();
+            boolean on = studio.selection().contains(r.element);
             r.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("chosen"), on);
-            if (on) javafx.application.Platform.runLater(() -> bringIntoView(r));
+            if (on && r.element == studio.selected()) javafx.application.Platform.runLater(() -> bringIntoView(r));
         }
     }
 
@@ -145,7 +168,12 @@ public final class Structure extends StackPane {
             setOnMousePressed(m -> {
                 // Erst den Fokus holen, damit eine offene Eingabe noch beim alten Element ankommt.
                 Structure.this.requestFocus();
-                if (m.getButton() == MouseButton.PRIMARY) studio.select(element);
+                collapse = false;
+                if (m.getButton() != MouseButton.PRIMARY) return;
+                if (m.isShortcutDown()) studio.toggle(element);
+                else if (m.isShiftDown() && studio.selected() != null) range(studio.selected(), element);
+                else if (studio.selection().size() > 1 && studio.selection().contains(element)) collapse = true;
+                else studio.select(element);
             });
             setOnMouseDragged(this::drag);
             setOnMouseReleased(m -> {
@@ -153,15 +181,31 @@ public final class Structure extends StackPane {
                 String w = where;
                 clear();
                 if (target != null) drop(target.element, w);
+                else if (collapse) studio.select(element);
             });
+        }
+
+        /** Alle Zeilen von hier bis dort. Was in einem anderen gewählten Element liegt, fällt dabei weg. */
+        private void range(Element from, Element to) {
+            List<Element> order = list.stream().map(x -> x.element).toList();
+            int a = order.indexOf(from), b = order.indexOf(to);
+            List<Element> in = new ArrayList<>(order.subList(Math.min(a, b), Math.max(a, b) + 1));
+            in.removeIf(e -> e != from && e != to && (from.isWithin(e) || to.isWithin(e)));
+            if (a > b) java.util.Collections.reverse(in);
+            studio.select(in);
+        }
+
+        private List<Element> moving() {
+            return studio.selection().contains(element) ? studio.selection() : List.of(element);
         }
 
         private void drag(MouseEvent m) {
             clear();
-            if (element == studio.doc().root) return;
+            collapse = false;
+            if (moving().contains(studio.doc().root) || moving().stream().anyMatch(e -> Catalog.kindOf(e) != Catalog.kindOf(element))) return;
             for (Row r : list) {
                 var b = r.localToScene(r.getLayoutBounds());
-                if (m.getSceneY() < b.getMinY() || m.getSceneY() >= b.getMaxY() || r.element.isWithin(element)) continue;
+                if (m.getSceneY() < b.getMinY() || m.getSceneY() >= b.getMaxY() || moving().stream().anyMatch(r.element::isWithin)) continue;
                 double f = (m.getSceneY() - b.getMinY()) / b.getHeight();
                 String w = roomIn(r.element) != null && (f > 0.3 && f < 0.7 || r.element.parent == null) ? "in" : f < 0.5 ? "before" : "after";
                 if (!w.equals("in") && !sibling(r.element)) return;
@@ -181,7 +225,8 @@ public final class Structure extends StackPane {
         private Catalog.Slot roomIn(Element c) {
             Catalog.Type t = Catalog.get(c.type);
             if (t == null) return null;
-            return t.slots().stream().filter(s -> Catalog.accepts(s, Catalog.kindOf(element)) && (s.many() || c.childrenIn(s.name()).isEmpty())).findFirst().orElse(null);
+            boolean several = moving().size() > 1;
+            return t.slots().stream().filter(s -> Catalog.accepts(s, Catalog.kindOf(element)) && (s.many() || !several && c.childrenIn(s.name()).isEmpty())).findFirst().orElse(null);
         }
 
         private boolean sibling(Element target) {
@@ -191,11 +236,13 @@ public final class Structure extends StackPane {
         }
 
         private void drop(Element target, String w) {
+            List<Element> all = moving();
+            List<Map<String, String>> none = java.util.Collections.nCopies(all.size(), Map.of());
             if (w.equals("in")) {
                 Catalog.Slot s = roomIn(target);
-                studio.move(element, target, s.name(), target.childrenIn(s.name()).size(), Map.of());
+                studio.move(all, target, s.name(), target.childrenIn(s.name()).size(), none);
             } else {
-                studio.move(element, target.parent, target.slot, target.indexInSlot() + (w.equals("after") ? 1 : 0), Map.of());
+                studio.move(all, target.parent, target.slot, target.indexInSlot() + (w.equals("after") ? 1 : 0), none);
             }
         }
     }
