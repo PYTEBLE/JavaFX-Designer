@@ -163,6 +163,8 @@ class FxmlTest {
         assertFalse(design.contains("ProcessBuilder"));
         assertFalse(design.contains("script"));
         Fx.on(() -> Rendered.of(d));
+        String out = FxmlWriter.export(d);
+        assertTrue(out.contains("<?language javascript?>") && out.contains("<fx:script>throw 1;</fx:script>"), out);
         assertThrows(IOException.class, () -> FxmlReader.parse("<!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><VBox>&x;</VBox>"));
     }
 

@@ -18,6 +18,9 @@ public final class Doc {
     /** Importe der geöffneten Datei; eigene Klassen des Projekts bleiben so erhalten. */
     public final Set<String> imports = new TreeSet<>();
 
+    /** Übrige Anweisungen im Kopf, etwa die Skriptsprache; sie werden nur weitergereicht. */
+    public final List<String> instructions = new java.util.ArrayList<>();
+
     public Doc(Element root) {
         this.root = root;
     }

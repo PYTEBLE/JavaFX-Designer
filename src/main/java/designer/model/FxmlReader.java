@@ -50,7 +50,9 @@ public final class FxmlReader {
     private Doc document(org.w3c.dom.Document dom) throws IOException {
         NodeList top = dom.getChildNodes();
         for (int i = 0; i < top.getLength(); i++) {
-            if (top.item(i) instanceof ProcessingInstruction pi && pi.getTarget().equals("import")) doc.imports.add(pi.getData().trim());
+            if (!(top.item(i) instanceof ProcessingInstruction pi)) continue;
+            if (pi.getTarget().equals("import")) doc.imports.add(pi.getData().trim());
+            else doc.instructions.add((pi.getTarget() + " " + pi.getData()).trim());
         }
         org.w3c.dom.Element r = dom.getDocumentElement();
         String type = r.getTagName();

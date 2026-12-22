@@ -43,6 +43,7 @@ public final class FxmlWriter {
         element(doc.root, 0);
         if (!design) doc.imports.stream().filter(i -> !coveredByOwn(i)).forEach(imports::add);
         StringBuilder head = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\n");
+        if (!design) doc.instructions.forEach(i -> head.append("<?").append(i).append("?>\n"));
         for (String i : imports) head.append("<?import ").append(i).append("?>\n");
         return head.append('\n').append(out).toString();
     }
