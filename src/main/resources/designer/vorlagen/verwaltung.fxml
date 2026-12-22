@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.collections.FXCollections?>
+<?import javafx.geometry.Insets?>
+<?import java.lang.String?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" prefWidth="1100" prefHeight="700">
+  <top>
+    <HBox alignment="CENTER_LEFT" spacing="10" style="-fx-background-color: #20344a;">
+      <padding><Insets top="14" right="18" bottom="14" left="18"/></padding>
+      <Label text="Aufträge" style="-fx-text-fill: #ffffff; -fx-font-size: 24px; -fx-font-weight: bold;"/>
+      <Region HBox.hgrow="ALWAYS"/>
+      <TextField fx:id="suche" promptText="Kunde oder Nummer" prefWidth="220"/>
+      <Button fx:id="neu" text="Neuer Auftrag" style="-fx-background-color: #ffc44d; -fx-text-fill: #20344a; -fx-font-weight: bold;"/>
+    </HBox>
+  </top>
+  <center>
+    <SplitPane dividerPositions="0.58">
+      <items>
+        <TableView fx:id="tabelle">
+          <columns>
+            <TableColumn fx:id="nummer" text="Nummer" prefWidth="100"/>
+            <TableColumn fx:id="kunde" text="Kunde" prefWidth="240"/>
+            <TableColumn fx:id="faellig" text="Fällig" prefWidth="120"/>
+            <TableColumn fx:id="stand" text="Stand" prefWidth="130"/>
+          </columns>
+        </TableView>
+        <GridPane hgap="12" vgap="12">
+          <padding><Insets top="20" right="20" bottom="20" left="20"/></padding>
+          <columnConstraints><ColumnConstraints minWidth="-Infinity"/><ColumnConstraints hgrow="ALWAYS"/></columnConstraints>
+          <children>
+            <Label text="Kunde"/>
+            <TextField fx:id="kundeFeld" GridPane.columnIndex="1" GridPane.hgrow="ALWAYS" maxWidth="Infinity"/>
+            <Label text="Fällig" GridPane.rowIndex="1"/>
+            <DatePicker fx:id="faelligFeld" GridPane.columnIndex="1" GridPane.rowIndex="1" maxWidth="Infinity"/>
+            <Label text="Stand" GridPane.rowIndex="2"/>
+            <ComboBox fx:id="standFeld" promptText="Wählen" GridPane.columnIndex="1" GridPane.rowIndex="2" maxWidth="Infinity">
+              <items><FXCollections fx:factory="observableArrayList"><String fx:value="Offen"/><String fx:value="In Arbeit"/><String fx:value="Fertig"/></FXCollections></items>
+            </ComboBox>
+            <Label text="Notiz" GridPane.rowIndex="3" GridPane.valignment="TOP"/>
+            <TextArea fx:id="notiz" wrapText="true" prefHeight="160" GridPane.columnIndex="1" GridPane.rowIndex="3" GridPane.vgrow="ALWAYS"/>
+            <Button fx:id="sichern" text="Sichern" GridPane.columnIndex="1" GridPane.rowIndex="4"/>
+          </children>
+        </GridPane>
+      </items>
+    </SplitPane>
+  </center>
+  <bottom>
+    <Label fx:id="status" text="Bereit"><padding><Insets top="6" right="18" bottom="6" left="18"/></padding></Label>
+  </bottom>
+</BorderPane>

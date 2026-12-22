@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<HBox xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" prefWidth="900" prefHeight="600" style="-fx-background-color: #ffffff;">
+  <VBox HBox.hgrow="ALWAYS" maxWidth="Infinity" prefWidth="400" alignment="BOTTOM_LEFT" spacing="8" style="-fx-background-color: #17443f;">
+    <padding><Insets top="40" right="40" bottom="44" left="40"/></padding>
+    <Label text="Guten Morgen." wrapText="true" style="-fx-text-fill: #f4e7c5; -fx-font-size: 44px; -fx-font-weight: bold;"/>
+    <Label text="Melde dich an, dann geht es dort weiter, wo du aufgehört hast." wrapText="true" style="-fx-text-fill: #c9dcd2; -fx-font-size: 15px;"/>
+  </VBox>
+  <VBox HBox.hgrow="ALWAYS" maxWidth="Infinity" prefWidth="400" alignment="CENTER_LEFT" spacing="10">
+    <padding><Insets top="40" right="56" bottom="40" left="56"/></padding>
+    <Label text="Benutzername"/>
+    <TextField fx:id="benutzer" maxWidth="Infinity" style="-fx-font-size: 15px;"/>
+    <Label text="Passwort"/>
+    <PasswordField fx:id="passwort" maxWidth="Infinity" style="-fx-font-size: 15px;"/>
+    <CheckBox fx:id="merken" text="Angemeldet bleiben"/>
+    <Button fx:id="anmelden" text="Anmelden" defaultButton="true" maxWidth="Infinity" style="-fx-background-color: #17443f; -fx-text-fill: #ffffff; -fx-font-size: 15px; -fx-font-weight: bold; -fx-background-radius: 4;" prefHeight="42"/>
+    <Hyperlink fx:id="vergessen" text="Passwort vergessen?"/>
+  </VBox>
+</HBox>

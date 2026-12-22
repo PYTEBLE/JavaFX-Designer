@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.collections.FXCollections?>
+<?import javafx.geometry.Insets?>
+<?import java.lang.String?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" prefWidth="900" prefHeight="620" style="-fx-background-color: #f6f7f4;">
+  <left>
+    <VBox spacing="4" prefWidth="210" style="-fx-background-color: #dfe6d8;">
+      <padding><Insets top="24" right="12" bottom="24" left="12"/></padding>
+      <ToggleButton text="Allgemein" selected="true" maxWidth="Infinity" alignment="CENTER_LEFT"><toggleGroup><ToggleGroup fx:id="bereiche"/></toggleGroup></ToggleButton>
+      <ToggleButton text="Darstellung" toggleGroup="$bereiche" maxWidth="Infinity" alignment="CENTER_LEFT"/>
+      <ToggleButton text="Benachrichtigungen" toggleGroup="$bereiche" maxWidth="Infinity" alignment="CENTER_LEFT"/>
+      <ToggleButton text="Konto" toggleGroup="$bereiche" maxWidth="Infinity" alignment="CENTER_LEFT"/>
+    </VBox>
+  </left>
+  <center>
+    <ScrollPane fitToWidth="true" style="-fx-background-color: transparent;">
+      <content>
+        <VBox spacing="18">
+          <padding><Insets top="28" right="36" bottom="28" left="36"/></padding>
+          <Label text="Allgemein" style="-fx-font-size: 30px; -fx-font-weight: bold;"/>
+          <HBox alignment="CENTER_LEFT" spacing="12">
+            <Label text="Sprache" maxWidth="Infinity" HBox.hgrow="ALWAYS"/>
+            <ComboBox fx:id="sprache" promptText="Deutsch" prefWidth="180">
+              <items><FXCollections fx:factory="observableArrayList"><String fx:value="Deutsch"/><String fx:value="English"/></FXCollections></items>
+            </ComboBox>
+          </HBox>
+          <Separator/>
+          <HBox alignment="CENTER_LEFT" spacing="12">
+            <Label text="Schriftgröße" maxWidth="Infinity" HBox.hgrow="ALWAYS"/>
+            <Slider fx:id="schrift" min="10" max="24" value="14" majorTickUnit="2" snapToTicks="true" showTickMarks="true" prefWidth="180"/>
+          </HBox>
+          <Separator/>
+          <CheckBox fx:id="autostart" text="Beim Anmelden am Rechner starten"/>
+          <CheckBox fx:id="updates" text="Neue Fassungen selbst laden" selected="true"/>
+        </VBox>
+      </content>
+    </ScrollPane>
+  </center>
+  <bottom>
+    <HBox alignment="CENTER_RIGHT" spacing="8">
+      <padding><Insets top="12" right="20" bottom="12" left="20"/></padding>
+      <Button text="Abbrechen" cancelButton="true"/>
+      <Button text="Übernehmen" defaultButton="true"/>
+    </HBox>
+  </bottom>
+</BorderPane>
