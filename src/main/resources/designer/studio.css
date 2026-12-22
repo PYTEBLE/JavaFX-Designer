@@ -189,3 +189,13 @@
 .style-tile:chosen { -fx-background-color: s-wahl; }
 .style-shot { -fx-border-color: s-linie; -fx-border-radius: 7; }
 .style-tile:focus-visible .style-shot { -fx-border-color: s-akzent; -fx-border-width: 2; }
+
+/* Exportieren */
+.scrim { -fx-background-color: rgba(8,10,14,0.55); -fx-padding: 16; }
+.export-card { -fx-background-color: s-linie, s-flaeche; -fx-background-insets: 0, 1; -fx-background-radius: 14, 13; -fx-padding: 20 20 18 20; -fx-effect: dropshadow(gaussian, s-schatten, 40, 0, 0, 12); }
+.export-files { -fx-font-family: "Geist Mono"; -fx-font-size: 12px; -fx-text-fill: s-leise; -fx-line-spacing: 3; }
+
+/* Symbole */
+.s-btn.symbol-tile { -fx-padding: 7; }
+.s-btn.symbol-tile:chosen { -fx-background-color: s-wahl; }
+.tile-icon .icon-path { -fx-stroke: s-akzent; }

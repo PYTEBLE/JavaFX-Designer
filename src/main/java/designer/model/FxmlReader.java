@@ -96,6 +96,7 @@ public final class FxmlReader {
                 nested(e, c);
             }
         }
+        Charts.adopt(e);
         String text = ownText(x);
         if (!text.isEmpty() && t != null && t.props().stream().anyMatch(p -> p.key().equals("text"))) e.set("text", text);
         return e;
@@ -116,7 +117,9 @@ public final class FxmlReader {
         String n = c.getTagName();
         Raw r = raw(c);
         List<Raw> k = r.children();
+        if (Charts.is(e.type) && Charts.read(e, r)) return;
         if (r.attrs().isEmpty()) {
+            if (n.equals("graphic") && Symbols.read(e, r)) return;
             if ((n.equals("padding") || n.endsWith(".margin")) && k.size() == 1 && k.get(0).name().equals("Insets") && k.get(0).children().isEmpty()) {
                 String v = insets(k.get(0).attrs());
                 if (v != null) {

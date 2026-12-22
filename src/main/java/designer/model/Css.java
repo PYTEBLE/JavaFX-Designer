@@ -123,7 +123,7 @@ public final class Css {
     }
 
     /** Verweise wie url(bild.png) gelten ab dem Ort der CSS-Datei; für die Leinwand werden sie vollständig ausgeschrieben. */
-    static String absolute(String css, java.net.URI folder) {
+    public static String absolute(String css, java.net.URI folder) {
         var m = java.util.regex.Pattern.compile("url\\(\\s*([\"']?)([^\"')]+)\\1\\s*\\)").matcher(css);
         return m.replaceAll(x -> {
             try {

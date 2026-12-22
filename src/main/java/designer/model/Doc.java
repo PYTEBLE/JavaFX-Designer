@@ -44,7 +44,11 @@ public final class Doc {
         String explicit = imports.stream().filter(i -> i.endsWith("." + name)).findFirst().orElse(null);
         if (explicit != null) return explicit;
         if (t != null) return t.pkg() + "." + name;
-        if (name.contains(".")) return name;
+        if (name.contains(".")) {
+            // Innere Klassen wie XYChart.Data; mit kleinem Anfang ist es schon der volle Name.
+            if (Character.isUpperCase(name.charAt(0))) for (String pkg : FX_PACKAGES) if (classExists(pkg + "." + name.replace('.', '$'))) return pkg + "." + name.replace('.', '$');
+            return name;
+        }
         for (String pkg : FX_PACKAGES) {
             if (classExists(pkg + "." + name)) return pkg + "." + name;
         }

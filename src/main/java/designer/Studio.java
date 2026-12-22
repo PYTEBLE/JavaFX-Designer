@@ -519,12 +519,32 @@ public final class Studio {
 
     /** Setzt eine Angabe in der gemeinsamen Stilvorlage. */
     public void setShared(String selector, String property, String value) {
-        shared("css" + selector + property, () -> doc.sheet.text = Css.set(doc.sheet.text, selector, property, value));
+        shared("css" + selector + property, () -> {
+            doc.sheet.text = Css.set(doc.sheet.text, selector, property, value);
+            // Symbole tragen dieselbe Farbe wie die Beschriftung daneben.
+            if (property.equals("-fx-text-fill")) doc.sheet.text = Css.set(doc.sheet.text, selector, "-symbol", value);
+        });
     }
 
     /** Setzt einen fertigen Stil für das ganze Projekt ein; null nimmt ihn heraus. Eigene Stile bleiben. */
     public void theme(Theme t) {
         shared(null, () -> doc.sheet.text = Theme.apply(doc.sheet.text, t));
+    }
+
+    /** Setzt einen gespeicherten Stil ein. */
+    public void theme(Styles.Own own) {
+        shared(null, () -> doc.sheet.text = Theme.apply(doc.sheet.text, own.name(), own.css()));
+    }
+
+    /**
+     * Speichert den ganzen jetzigen Stil samt eigenen Angaben unter einem Namen. Im Projekt gehören die Angaben danach
+     * zu diesem Stil, sonst blieben sie beim Wechsel zu einem anderen hängen.
+     */
+    public void keepStyle(String name, Styles styles) throws IOException {
+        String flat = Theme.flat(doc.sheet.text);
+        // Bilder neben dem Projekt gelten anderswo nur mit vollem Pfad.
+        styles.save(name, doc.sheet.file == null ? flat : Css.absolute(flat, doc.sheet.file.toAbsolutePath().getParent().toUri()));
+        shared(null, () -> doc.sheet.text = Theme.apply("", name, flat));
     }
 
     private static final List<String> COLORS = List.of("-fx-background-color", "-fx-text-fill", "-fx-border-color", "-fx-fill");

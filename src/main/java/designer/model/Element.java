@@ -10,11 +10,13 @@ import java.util.function.Consumer;
  * Ein Knoten im Dokument. Attribute heißen genau wie im FXML ("text", "HBox.hgrow", "fx:id").
  * Schlüssel mit "#" stehen für verschachtelte Eigenschaften, die der Editor als einen Wert behandelt:
  * #padding und #margin (oben rechts unten links), #items (eine Zeile je Eintrag),
- * #cols und #rows (Rasterspuren), #group (Name der ToggleGroup).
+ * #cols und #rows (Rasterspuren), #group (Name der ToggleGroup), #icon und #iconSize (Symbol),
+ * #data, #xLabel und #yLabel (Werte und Achsen eines Diagramms).
  */
 public final class Element {
-    private static final Map<String, String> NESTED = Map.of("#padding", "padding", "#cols", "columnConstraints", "#rows", "rowConstraints",
-            "#items", "items", "#image", "image", "#group", "toggleGroup");
+    private static final Map<String, String> NESTED = Map.ofEntries(Map.entry("#padding", "padding"), Map.entry("#cols", "columnConstraints"), Map.entry("#rows", "rowConstraints"),
+            Map.entry("#items", "items"), Map.entry("#image", "image"), Map.entry("#group", "toggleGroup"),
+            Map.entry("#icon", "graphic"), Map.entry("#data", "data"), Map.entry("#xLabel", "xAxis"), Map.entry("#yLabel", "yAxis"));
     private static int nextUid = 1;
 
     public final int uid;

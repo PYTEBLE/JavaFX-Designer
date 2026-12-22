@@ -46,7 +46,8 @@ public final class Drive {
         if (a.length > 1) {
             Fx.on(() -> { shell.showStart(false); return null; });
             fire("Helle oder dunkle Oberfläche");
-            extras(home);
+            if (a[1].equals("teil3")) export(home);
+            else extras(home);
             System.out.println("fertig");
             Platform.exit();
             return;
@@ -137,6 +138,8 @@ public final class Drive {
         shot("9-andere-ansicht");
         Fx.on(() -> { javafx.stage.Window.getWindows().stream().filter(w -> w != stage).toList().forEach(javafx.stage.Window::hide); return null; });
         extras(home);
+        Fx.on(() -> { stage.setWidth(1480); stage.setHeight(920); return null; });
+        export(home);
         System.out.println("fertig");
         Platform.exit();
     }
@@ -199,7 +202,7 @@ public final class Drive {
         Element bar = studio.selected();
         shot("a-behaelter");
         button("Aufbau");
-        Fx.on(() -> { shell.lookupAll(".s-field").stream().filter(n -> "Name des eigenen Bausteins".equals(n.getAccessibleText())).map(n -> (javafx.scene.control.TextField) n).findFirst().get().setText("Knopfzeile"); return null; });
+        Fx.on(() -> { shell.lookupAll(".s-field").stream().filter(n -> "Name, etwa Kopfzeile".equals(n.getAccessibleText())).map(n -> (javafx.scene.control.TextField) n).findFirst().get().setText("Knopfzeile"); return null; });
         for (Node n : Fx.on(() -> shell.lookupAll(".s-btn").toArray(new Node[0]))) {
             if (n instanceof javafx.scene.control.Button k && k.getText().equals("Speichern") && !k.getStyleClass().contains("tool")) Fx.on(() -> { k.fire(); return null; });
         }
@@ -271,6 +274,71 @@ public final class Drive {
             if (s[0] == 760) fire("FXML ein- und ausblenden");
             shot("b-" + s[0]);
         }
+    }
+
+    /** Controller, Symbole, Diagramme, eigene Stile und der Export. */
+    static void export(java.nio.file.Path home) throws Exception {
+        open("verwaltung");
+        Fx.on(() -> { studio.select((Element) null); return null; });
+        check(box("Controller hinzufügen", 0), "Häkchen beim Fenster");
+        check("VerwaltungController".equals(studio.doc().controller), "Vorschlag: " + studio.doc().controller);
+        shot("e-controller");
+        combo(KeyCode.Z);
+        check(studio.doc().controller == null, "Rückgängig nimmt den Controller weg");
+        Element neu = studio.doc().root.childrenIn("top").get(0).children.get(3);
+        click(at(neu), 1);
+        check(box("Methode hinzufügen", 0), "Häkchen beim Knopf");
+        check("#onNeu".equals(neu.get("onAction")) && studio.doc().controller != null, "Methode " + neu.get("onAction") + ", Controller " + studio.doc().controller);
+        pause(200);
+        button("Symbol wählen");
+        type("plus");
+        shot("e-symbole");
+        fire("Symbol Plus");
+        check("plus".equals(neu.get("#icon")), "Symbol gewählt: " + neu.get("#icon"));
+        Element split = studio.doc().root.childrenIn("center").get(0);
+        Element form = split.children.get(1);
+        Fx.on(() -> { studio.edit(null, () -> { form.detach(); Element v = new Element("VBox").set("spacing", "12").set("#padding", "16 16 16 16"); split.add("items", v); }); return null; });
+        Element side = studio.doc().root.childrenIn("center").get(0).children.get(1);
+        drag(tile("BarChart"), at(side));
+        check(studio.selected().type.equals("BarChart"), "Diagramm abgelegt");
+        Element bar = studio.selected();
+        Fx.on(() -> { studio.setAttr(bar, "title", "Aufträge je Monat"); studio.setAttr(bar, "VBox.vgrow", "ALWAYS"); return null; });
+        drag(tile("PieChart"), at(side).add(0, 120));
+        check(studio.selected().type.equals("PieChart"), "Kreisdiagramm abgelegt");
+        Fx.on(() -> { studio.select(bar); return null; });
+        shot("e-diagramme");
+        for (String t : new String[] {"Nacht", "Beere"}) { style(t); shot("e-diagramme-" + t); }
+        Fx.on(() -> { studio.setShared(".button", "-fx-background-radius", "4"); return null; });
+        button("Als eigenen Stil speichern");
+        type("firma");
+        press(KeyCode.ENTER);
+        check("firma".equals(designer.model.Theme.current(studio.doc().sheet.text)), "Eigener Stil gespeichert");
+        fire("Weiteres Fenster für dieses Projekt");
+        click(Fx.on(() -> { Node n = (Node) shell.lookupAll(".start-card").toArray()[1]; return n.localToScene(60, 60); }), 1);
+        shot("e-stil");
+        Element login = studio.doc().root.children.get(1).children.get(5);
+        Fx.on(() -> { studio.setAttr(login, Studio.LINK, "Verwaltung.fxml"); return null; });
+        combo(KeyCode.E);
+        shot("e-export");
+        button("Ganzes Projekt");
+        button("Anmeldung");
+        shot("e-export-projekt");
+        for (int[] s : new int[][] {{760, 540}, {1480, 920}}) {
+            Fx.on(() -> { stage.setWidth(s[0]); stage.setHeight(s[1]); return null; });
+            if (s[0] == 760) shot("e-export-760");
+        }
+        java.nio.file.Path to = java.nio.file.Files.createDirectories(dir.toPath().resolve("export"));
+        Fx.on(() -> { shell.export(to); return null; });
+        check(java.nio.file.Files.exists(to.resolve("MeineApp/pom.xml")), "Projekt exportiert");
+        shot("e-fertig");
+    }
+
+    static boolean box(String text, int i) throws Exception {
+        Point2D p = Fx.on(() -> shell.lookupAll(".s-check").stream().filter(n -> n instanceof javafx.scene.control.CheckBox c && c.getText().equals(text)).skip(i).findFirst().map(n -> n.localToScene(8, n.getLayoutBounds().getHeight() / 2)).orElse(null));
+        if (p == null) return false;
+        click(p, 1);
+        pause(100);
+        return true;
     }
 
     static void combo0() throws Exception {

@@ -97,6 +97,12 @@ public final class Tray extends BorderPane {
                 tiles.add(tile);
                 row.getChildren().add(tile);
             }
+            if (g == Catalog.Group.SHOW) {
+                Tile symbol = new Tile("Symbol", "Label", Catalog.Kind.NODE, big("star"));
+                symbol.make = () -> new Element("Label").set("#icon", "star").set("#iconSize", "24");
+                tiles.add(symbol);
+                row.getChildren().add(symbol);
+            }
             VBox group = new VBox(head, row);
             group.getStyleClass().add("tray-group");
             strip.getChildren().add(group);
@@ -296,6 +302,8 @@ public final class Tray extends BorderPane {
 
     private static Node picture(Catalog.Type type) {
         if (type.group() == Catalog.Group.LAYOUT && Diagram.has(type.name())) return new Diagram(type.name());
+        // Echte Diagramme wären in dieser Größe nur ein Strichgewirr.
+        if (type.group() == Catalog.Group.CHART) return big(type.name());
         if (type.group() == Catalog.Group.PART) {
             Label l = new Label("+");
             l.getStyleClass().add("tile-plus");
@@ -303,6 +311,16 @@ public final class Tray extends BorderPane {
         }
         if (type.name().equals("ImageView")) return new Diagram("ImageView");
         return picture(new Doc(new Element("StackPane").add("children", Catalog.create(type.name()))), type.name());
+    }
+
+    private static Node big(String icon) {
+        Icon i = icon.equals("star") ? Icon.of(designer.model.Symbols.get(icon)) : new Icon(icon);
+        i.setScaleX(1.8);
+        i.setScaleY(1.8);
+        i.getStyleClass().add("tile-icon");
+        StackPane room = new StackPane(i);
+        room.setMaxSize(36, 38);
+        return room;
     }
 
     private static Node picture(Blocks.Block b) {

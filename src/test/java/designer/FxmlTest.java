@@ -72,7 +72,8 @@ class FxmlTest {
                 case BOOL -> "true";
                 case COLOR -> "#c8643c";
                 case CHOICE -> p.options().get(0);
-                case LONG -> "a\nb";
+                case LONG -> p.key().equals("#data") ? type.equals("PieChart") ? "a 1\nb 2" : "a: b 1; c 2" : "a\nb";
+                case ICON -> "house";
                 case TEXT -> switch (p.key()) {
                     case "#cols", "#rows" -> "auto, 80, 30%, füllt";
                     case "dividerPositions" -> "0.3";

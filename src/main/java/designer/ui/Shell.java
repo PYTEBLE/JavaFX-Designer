@@ -3,7 +3,9 @@ package designer.ui;
 import designer.Backup;
 import designer.Blocks;
 import designer.Project;
+import designer.Exporter;
 import designer.Studio;
+import designer.Styles;
 import designer.model.Doc;
 import designer.model.Element;
 import designer.model.FxmlReader;
@@ -46,6 +48,7 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.Rectangle;
 import javafx.scene.transform.Scale;
+import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import javafx.util.Duration;
@@ -83,6 +86,8 @@ public final class Shell extends Pane {
     /** True, solange die Startseite ein weiteres Fenster für dieses Projekt anbietet statt eines neuen Projekts. */
     private boolean adding;
     private final Blocks blocks = new Blocks();
+    private final Styles styles = new Styles();
+    private final ExportPanel exports;
     private final Backup backup = new Backup();
     private List<Backup.Left> left = List.of();
     private boolean backupFailed;
@@ -99,8 +104,16 @@ public final class Shell extends Pane {
         tray = new Tray(studio, canvas, ghosts, blocks);
         // In schmalen Fenstern liegt die Tafel über dem Entwurf und macht beim Ziehen Platz.
         tray.setOnDrag(on -> sheetPane().setOpacity(on && narrow() ? 0.25 : 1));
-        gallery = new Gallery(studio);
-        inspector = new Inspector(studio, canvas, blocks);
+        inspector = new Inspector(studio, canvas, blocks, styles);
+        gallery = new Gallery(studio, styles, this::nameStyle);
+        exports = new ExportPanel(studio, p -> {
+            DirectoryChooser c = new DirectoryChooser();
+            c.setTitle("Ordner für den Export");
+            File dir = new File(prefs.get("export", prefs.get("folder", System.getProperty("user.home"))));
+            if (dir.isDirectory()) c.setInitialDirectory(dir);
+            File f = c.showDialog(this.stage);
+            if (f != null) export(f.toPath());
+        });
         sheet = new BorderlessSheet();
         openSheet = tool("left", null, "FXML ein- und ausblenden", () -> flip(true));
         openInspector = tool("right", null, "Eigenschaften ein- und ausblenden", () -> flip(false));
@@ -112,11 +125,11 @@ public final class Shell extends Pane {
         toast.setAccessibleRole(javafx.scene.AccessibleRole.TEXT);
         toastTimer.setOnFinished(e -> toast.setVisible(false));
         start.setVisible(false);
-        for (Region r : List.of(hud, gallery, inspector, sheet, toast, start, ghosts)) {
+        for (Region r : List.of(hud, gallery, inspector, sheet, toast, start, ghosts, exports)) {
             r.getStylesheets().add(css);
             r.getStyleClass().add("studio");
         }
-        getChildren().addAll(canvas, hud, gallery, sheet, inspector, toast, start, ghosts);
+        getChildren().addAll(canvas, hud, gallery, sheet, inspector, start, exports, toast, ghosts);
         theme(prefs.getBoolean("dark", true));
 
         studio.setNotifier(this::say);
@@ -273,7 +286,7 @@ public final class Shell extends Pane {
         help(zoomFit, "Ganzes Fenster einpassen, Strg 0");
         themeButton = tool("sun", null, "Helle oder dunkle Oberfläche", () -> theme(!prefs.getBoolean("dark", true)));
         play = tool("play", "Vorschau", "Fenster zum Ausprobieren öffnen, F5", this::preview);
-        export = tool("export", "FXML exportieren", "Als FXML-Datei exportieren", () -> save(true));
+        export = tool("export", "Exportieren", "Dateien oder ein ganzes Projekt exportieren, Strg E", this::askExport);
         export.getStyleClass().add("primary");
         Region gap = new Region();
         HBox.setHgrow(gap, Priority.ALWAYS);
@@ -352,7 +365,7 @@ public final class Shell extends Pane {
         // Wird es eng, bleiben von den Knöpfen erst nur noch die Symbole.
         boolean tight = mid < 860;
         play.setContentDisplay(tight ? ContentDisplay.GRAPHIC_ONLY : ContentDisplay.LEFT);
-        export.setText(tight ? "Export" : "FXML exportieren");
+        export.setText(tight ? "Export" : "Exportieren");
         for (Button b : List.of(zoomOut, zoomIn)) {
             b.setManaged(mid > 660);
             b.setVisible(mid > 660);
@@ -371,6 +384,7 @@ public final class Shell extends Pane {
         canvas.resizeRelocate(0, 0, w, h);
         canvas.setFree(new Insets(2 * m + hudH, right, trayH + 2 * m, left));
         start.resizeRelocate(0, 0, w, h);
+        exports.resizeRelocate(0, 0, w, h);
         ghosts.resizeRelocate(0, 0, w, h);
         double tw = Math.min(520, mid - 32);
         toast.setMaxWidth(tw);
@@ -379,7 +393,7 @@ public final class Shell extends Pane {
     }
 
     private void theme(boolean dark) {
-        for (Node n : List.of(hud, gallery, inspector, sheet, toast, start, ghosts)) {
+        for (Node n : List.of(hud, gallery, inspector, sheet, toast, start, ghosts, exports)) {
             // Erst die neuen Farben setzen, damit nie eine Fläche ganz ohne Farben dasteht.
             n.getStyleClass().add(dark ? "dunkel" : "hell");
             n.getStyleClass().remove(dark ? "hell" : "dunkel");
@@ -404,10 +418,15 @@ public final class Shell extends Pane {
             if (c == KeyCode.ESCAPE) showStart(false);
             return;
         }
+        if (exports.isVisible()) {
+            if (c == KeyCode.ESCAPE) exports.close();
+            return;
+        }
         boolean typing = getScene().getFocusOwner() instanceof TextInputControl t && t.isEditable();
         boolean mod = e.isShortcutDown();
         boolean used = true;
         if (mod && c == KeyCode.S) save(e.isShiftDown());
+        else if (mod && c == KeyCode.E) askExport();
         else if (mod && c == KeyCode.O) chooseOpen();
         else if (mod && c == KeyCode.N) showStart(true);
         else if (mod && c == KeyCode.K) findPart();
@@ -472,7 +491,7 @@ public final class Shell extends Pane {
         if (!asked) file = folder.resolve(studio.doc().title);
         else {
             FileChooser c = chooser();
-            c.setTitle("FXML exportieren");
+            c.setTitle("Speichern unter");
             c.setInitialFileName(studio.doc().name());
             File f = c.showSaveDialog(stage);
             if (f == null) return false;
@@ -484,7 +503,7 @@ public final class Shell extends Pane {
         try {
             studio.save(file);
             prefs.put("folder", file.toAbsolutePath().getParent().toString());
-            say(needsController() ? "Gespeichert. Damit die Methoden laufen, fehlt im FXML noch die Controller-Klasse." : studio.windows().size() > 1 ? "Alle Fenster gespeichert in " + file.toAbsolutePath().getParent() : "Gespeichert: " + file.toAbsolutePath());
+            say(needsController() ? "Gespeichert. Damit die Methoden laufen, kreuze rechts beim Fenster „Controller“ an." : studio.windows().size() > 1 ? "Alle Fenster gespeichert in " + file.toAbsolutePath().getParent() : "Gespeichert: " + file.toAbsolutePath());
             keepBackup();
             return true;
         } catch (IOException e) {
@@ -564,10 +583,46 @@ public final class Shell extends Pane {
     }
 
     private boolean needsController() {
-        if (studio.doc().fxRoot || studio.doc().controller != null) return false;
-        boolean[] any = {false};
-        studio.doc().root.walk(e -> any[0] |= e.attrs.entrySet().stream().anyMatch(a -> a.getKey().startsWith("on") && a.getValue().startsWith("#")));
-        return any[0];
+        return !Exporter.withoutController(List.of(studio.doc())).isEmpty();
+    }
+
+    // ---------------------------------------------------------------- Export
+
+    private void askExport() {
+        // Eine Eingabe, die gerade im Feld steht, gehört mit in den Export.
+        canvas.requestFocus();
+        toast.setVisible(false);
+        exports.open();
+    }
+
+    /** Schreibt, was im Exportfenster gewählt ist, in diesen Ordner. */
+    public void export(Path chosen) {
+        Exporter.Options o = exports.options();
+        Path folder = exports.target(chosen);
+        List<String> old = Exporter.replaced(o, folder);
+        if (!old.isEmpty() && !overwrite(old)) return;
+        try {
+            Exporter.Result r = Exporter.run(o, folder);
+            prefs.put("export", chosen.toAbsolutePath().toString());
+            exports.close();
+            StringBuilder m = new StringBuilder("Exportiert nach ").append(folder.toAbsolutePath()).append('.');
+            if (!r.missing().isEmpty()) m.append(" Nicht gefunden und deshalb nicht dabei: ").append(String.join(", ", r.missing())).append('.');
+            if (o.project() && !r.foreign().isEmpty()) m.append(" Diese eigenen Klassen musst du selbst dazulegen: ").append(String.join(", ", r.foreign())).append('.');
+            if (r.written().stream().noneMatch(f -> f.endsWith(".java")) && r.kept().stream().anyMatch(f -> f.endsWith("Controller.java"))) m.append(" Dein Java-Code blieb unverändert.");
+            say(m.toString());
+        } catch (IOException e) {
+            say("Der Export ging nicht: " + e.getMessage());
+        }
+    }
+
+    private void nameStyle() {
+        studio.select((Element) null);
+        if (narrow()) {
+            inspectorOpen = true;
+            sheetOpen = false;
+        }
+        layout();
+        inspector.nameStyle();
     }
 
     private FileChooser chooser() {

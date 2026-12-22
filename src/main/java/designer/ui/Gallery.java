@@ -1,6 +1,7 @@
 package designer.ui;
 
 import designer.Studio;
+import designer.Styles;
 import designer.model.Doc;
 import designer.model.Element;
 import designer.model.Rendered;
@@ -33,6 +34,11 @@ public final class Gallery extends BorderPane {
     private static final double WIDTH = 132, HEIGHT = 78;
 
     private final Studio studio;
+    private final Styles styles;
+    private final HBox ownRow = new HBox();
+    private final VBox ownGroup;
+    private Button ownJump;
+    private final Button keep;
     private final HBox strip = new HBox();
     private final ScrollPane scroll = new ScrollPane(strip);
     private final FlowPane jumps = new FlowPane();
@@ -42,26 +48,24 @@ public final class Gallery extends BorderPane {
     private boolean compact;
     private String shown = "";
 
-    public Gallery(Studio studio) {
+    public Gallery(Studio studio, Styles styles, Runnable name) {
         this.studio = studio;
+        this.styles = styles;
         getStyleClass().add("tray");
         strip.getStyleClass().add("tray-strip");
         Label title = new Label("Stil");
         title.getStyleClass().add("section-head");
         jumps.getStyleClass().add("tray-jumps");
         jumps.setPrefWrapLength(190);
+        ownRow.getStyleClass().add("tray-row");
+        ownGroup = group("Eigene", ownRow);
+        ownJump = (Button) jumps.getChildren().get(0);
         for (Theme.Group g : Theme.Group.values()) {
             HBox row = new HBox();
             row.getStyleClass().add("tray-row");
             if (g == Theme.Group.LIGHT) row.getChildren().add(tile(null));
             Theme.ALL.stream().filter(t -> t.group() == g).forEach(t -> row.getChildren().add(tile(t)));
-            Label head = new Label(g.label);
-            head.getStyleClass().add("tray-head");
-            VBox group = new VBox(head, row);
-            strip.getChildren().add(group);
-            Button b = Inspector.button(g.label, () -> to(group));
-            b.getStyleClass().add("jump");
-            jumps.getChildren().add(b);
+            group(g.label, row);
         }
         scroll.getStyleClass().add("s-scroll");
         scroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
@@ -78,12 +82,53 @@ public final class Gallery extends BorderPane {
             studio.say(n == 1 ? "Ein Element folgt jetzt wieder dem Stil. Strg Z holt seine Farben zurück." : n + " Elemente folgen jetzt wieder dem Stil. Strg Z holt ihre Farben zurück.");
         });
         unpaint.setTooltip(new javafx.scene.control.Tooltip("Einzeln gefärbte Elemente folgen dem Stil nicht. Hier nimmst du ihre Farben heraus."));
-        left.getChildren().addAll(title, jumps, unpaint);
+        keep = Inspector.button("Als eigenen Stil speichern", name);
+        left.getChildren().addAll(title, jumps, keep, unpaint);
         left.getStyleClass().add("tray-search");
         setLeft(left);
         setCenter(scroll);
         studio.onDocument(this::mark);
+        styles.onChange(this::own);
+        own();
         mark();
+    }
+
+    private VBox group(String label, HBox row) {
+        Label head = new Label(label);
+        head.getStyleClass().add("tray-head");
+        VBox group = new VBox(head, row);
+        strip.getChildren().add(group);
+        Button b = Inspector.button(label, () -> to(group));
+        b.getStyleClass().add("jump");
+        jumps.getChildren().add(b);
+        return group;
+    }
+
+    /** Baut die eigenen Stile neu auf, nachdem einer dazukam oder wegfiel. */
+    private void own() {
+        tiles.removeAll(ownRow.getChildren());
+        ownRow.getChildren().clear();
+        for (Styles.Own o : styles.all()) {
+            Button b = tile(o.name(), Theme.apply("", o.name(), o.css()), () -> studio.theme(o));
+            b.setTooltip(new javafx.scene.control.Tooltip("Rechtsklick löscht"));
+            javafx.scene.control.MenuItem away = new javafx.scene.control.MenuItem("„" + o.name() + "“ löschen");
+            away.setOnAction(e -> {
+                try {
+                    styles.delete(o.name());
+                    studio.say("Der Stil „" + o.name() + "“ ist gelöscht. Projekte, die ihn benutzen, behalten ihr Aussehen.");
+                } catch (IOException x) {
+                    studio.say("Löschen ging nicht: " + x.getMessage());
+                }
+            });
+            b.setContextMenu(new javafx.scene.control.ContextMenu(away));
+            ownRow.getChildren().add(b);
+        }
+        for (Node n : List.of(ownGroup, ownJump)) {
+            n.setVisible(!ownRow.getChildren().isEmpty());
+            n.setManaged(n.isVisible());
+        }
+        shown = "";
+        if (keep != null) mark();
     }
 
     private double extra() {
@@ -98,7 +143,7 @@ public final class Gallery extends BorderPane {
     public void setCompact(boolean c) {
         if (compact == c) return;
         compact = c;
-        for (Node n : List.of(jumps, unpaint)) {
+        for (Node n : List.of(jumps, unpaint, keep)) {
             n.setVisible(!c);
             n.setManaged(!c);
         }
@@ -129,33 +174,36 @@ public final class Gallery extends BorderPane {
     }
 
     private Button tile(Theme t) {
-        String name = t == null ? "Ohne" : t.name();
-        Button b = new Button(name, picture(t));
-        b.setUserData(t == null ? null : t.name());
-        b.setContentDisplay(javafx.scene.control.ContentDisplay.TOP);
+        return tile(t == null ? "Ohne" : t.name(), t == null ? "" : Theme.apply("", t), () -> studio.theme(t));
+    }
+
+    private Button tile(String name, String css, Runnable use) {
+        Button b = new Button(name, picture(css));
+        b.setUserData(css.isEmpty() ? null : name);
+        b.setContentDisplay(compact ? javafx.scene.control.ContentDisplay.TEXT_ONLY : javafx.scene.control.ContentDisplay.TOP);
         b.setAlignment(Pos.BOTTOM_LEFT);
         b.setMinWidth(Region.USE_PREF_SIZE);
         b.getStyleClass().add("style-tile");
         b.setAccessibleText("Stil " + name);
         b.setOnAction(e -> {
-            studio.theme(t);
+            use.run();
             int n = studio.painted();
-            if (t != null && n > 0) studio.say((n == 1 ? "Ein Element hat eine eigene Farbe und behält sie." : n + " Elemente haben eigene Farben und behalten sie.") + " „Eigene Farben lösen“ gleicht sie an.");
+            if (!css.isEmpty() && n > 0) studio.say((n == 1 ? "Ein Element hat eine eigene Farbe und behält sie." : n + " Elemente haben eigene Farben und behalten sie.") + " „Eigene Farben lösen“ gleicht sie an.");
         });
         tiles.add(b);
         return b;
     }
 
     /** Als Bild, damit weder der Editor den Stil noch der Stil den Editor berührt. */
-    private static Node picture(Theme t) {
+    private static Node picture(String css) {
         Element box = new Element("VBox").set("spacing", "9").set("#padding", "14 16 14 16").set("prefWidth", "220").set("prefHeight", "130");
         box.add("children", new Element("Label").set("text", "Überschrift").set("styleClass", "titel").set("style", "-fx-font-size: 19px;"));
         box.add("children", new Element("TextField").set("text", "Eingabe"));
         box.add("children", new Element("HBox").set("spacing", "8").add("children", new Element("Button").set("text", "Weiter").set("styleClass", "haupt"))
                 .add("children", new Element("Button").set("text", "Zurück")));
         Doc d = new Doc(box);
-        if (t != null) {
-            d.sheet.text = Theme.apply("", t);
+        if (!css.isEmpty()) {
+            d.sheet.text = css;
             d.sheet.attach(box);
         }
         try {

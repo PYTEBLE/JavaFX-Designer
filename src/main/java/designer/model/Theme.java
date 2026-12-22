@@ -88,9 +88,21 @@ public record Theme(String name, Group group, String ground, String surface, Str
 
     /** Setzt die Vorlage ein oder nimmt sie mit null heraus. */
     public static String apply(String css, Theme t) {
+        return t == null ? css.substring(end(css)).stripLeading() : apply(css, t.name, t.css());
+    }
+
+    /** Setzt einen Stil mit diesem Namen und Inhalt ein, etwa einen selbst gespeicherten. */
+    public static String apply(String css, String name, String body) {
         String own = css.substring(end(css)).stripLeading();
-        if (t == null) return own;
-        return START + t.name + " */\n" + t.css() + END + (own.isEmpty() ? "" : "\n" + own);
+        return START + name + " */\n" + body.replace(END.trim(), "").stripTrailing() + "\n" + END + (own.isEmpty() ? "" : "\n" + own);
+    }
+
+    /** Alles zusammen ohne die Marken: der eingesetzte Stil und dahinter die eigenen Angaben. */
+    public static String flat(String css) {
+        int end = end(css);
+        if (end == 0) return css;
+        String own = css.substring(end).strip();
+        return css.substring(css.indexOf('\n') + 1, end - END.length()).stripTrailing() + "\n" + (own.isEmpty() ? "" : "\n" + own + "\n");
     }
 
     /** Schwarz oder Weiß, je nachdem, was auf beiden Farben besser zu lesen ist. */
@@ -133,6 +145,20 @@ public record Theme(String name, Group group, String ground, String surface, Str
         return a.equals(b) ? a : "linear-gradient(to right, " + a + ", " + b + ")";
     }
 
+    /** Die erste Reihe trägt die Signalfarbe, die übrigen liegen auf dem Farbkreis weit genug auseinander. */
+    private String chartColors() {
+        Color c = Color.web(accent);
+        boolean dark = light(ground) < 0.2, grey = c.getSaturation() < 0.15;
+        double hue = grey ? 215 : c.getHue();
+        double[] turn = {165, 45, 285, 110, 325, 205, 75};
+        StringBuilder b = new StringBuilder("    CHART_COLOR_1: -fx-accent;\n");
+        for (int i = 0; i < turn.length; i++) {
+            Color k = Color.hsb(hue + turn[i], dark ? 0.55 : 0.72, dark ? 0.92 : 0.72);
+            b.append(String.format("    CHART_COLOR_%d: #%02x%02x%02x;%n", i + 2, Math.round(k.getRed() * 255), Math.round(k.getGreen() * 255), Math.round(k.getBlue() * 255)).replace("\r", ""));
+        }
+        return b.toString();
+    }
+
     private String css() {
         boolean full = look == Look.FULL, flat = accent.equals(second);
         int width = look == Look.HARD || name.equals("Hoher Kontrast") ? 2 : 1;
@@ -162,10 +188,12 @@ public record Theme(String name, Group group, String ground, String surface, Str
                     -auf-akzent: %s;
                     -leiste: %s;
                     -auf-leiste: %s;
-                }
+                    -symbol: -fx-text-base-color;
+                %s}
+                .symbol { -fx-stroke: -symbol; }
                 .label { -fx-text-fill: -fx-text-background-color; }
                 """.formatted(font, surface, ground, field, mix(field, surface, 0.5), accent, text, text, text, surface, line, quiet,
-                flat ? "-fx-accent" : fill(0), fill(0.14), fill(0.26), onAccent(), bar, onBar()));
+                flat ? "-fx-accent" : fill(0), fill(0.14), fill(0.26), onAccent(), bar, onBar(), chartColors()));
         b.append("""
 
                 .button, .toggle-button, .menu-button, .split-menu-button, .combo-box, .choice-box, .color-picker {
@@ -176,6 +204,7 @@ public record Theme(String name, Group group, String ground, String surface, Str
                     -fx-border-width: %2$dpx;
                     -fx-border-radius: %1$s;
                     -fx-text-fill: -fx-text-base-color;
+                    -symbol: -fx-text-base-color;
                     -fx-cursor: hand;
                 }
                 .button, .toggle-button { -fx-padding: 6px 14px; }
@@ -188,6 +217,7 @@ public record Theme(String name, Group group, String ground, String surface, Str
                     -fx-background-color: -akzent;
                     -fx-border-color: %2$s;
                     -fx-text-fill: -auf-akzent;
+                    -symbol: -auf-akzent;
                 }
                 %3$s { -fx-background-color: -akzent-darauf; }
                 %4$s { -fx-background-color: -akzent-gedrueckt; }
@@ -231,7 +261,7 @@ public record Theme(String name, Group group, String ground, String surface, Str
                 .axis { -fx-tick-label-fill: -leise; }
                 .progress-bar > .track { -fx-background-color: -linie; -fx-background-insets: 0; -fx-background-radius: %1$s; }
                 .progress-bar > .bar { -fx-background-color: -akzent; -fx-background-insets: 0; -fx-background-radius: %1$s; }
-                .hyperlink, .hyperlink:visited { -fx-text-fill: %5$s; -fx-border-color: transparent; }
+                .hyperlink, .hyperlink:visited { -fx-text-fill: %5$s; -symbol: %5$s; -fx-border-color: transparent; }
 
                 .table-view, .list-view, .tree-view, .scroll-pane, .split-pane, .titled-pane > .content {
                     -fx-background-color: -fx-control-inner-background;
@@ -255,15 +285,21 @@ public record Theme(String name, Group group, String ground, String surface, Str
                 .menu-bar > .container > .menu-button { -fx-background-color: transparent; -fx-background-radius: 0; -fx-border-color: transparent; }
                 .menu-bar > .container > .menu-button:hover, .menu-bar > .container > .menu-button:showing { -fx-background-color: -fx-accent; }
                 .menu-bar .label, .context-menu .label { -fx-text-fill: -fx-text-base-color; }
-                .menu:hover, .menu:showing, .menu-item:focused { -fx-background-color: -fx-accent; }
+                .menu:hover, .menu:showing, .menu-item:focused { -fx-background-color: -fx-accent; -symbol: -auf-akzent; }
                 .menu:hover > .label, .menu:showing > .label, .menu-item:focused > .label { -fx-text-fill: -auf-akzent; }
                 .scroll-bar, .scroll-bar .track { -fx-background-color: transparent; -fx-border-color: transparent; }
                 .scroll-bar .thumb { -fx-background-color: -linie; -fx-background-insets: 2px; -fx-background-radius: 6px; }
 
+                .chart-plot-background, .chart-legend { -fx-background-color: transparent; }
+                .chart-vertical-grid-lines, .chart-horizontal-grid-lines { -fx-stroke: -linie; }
+                .chart-alternative-row-fill, .chart-alternative-column-fill { -fx-fill: transparent; -fx-stroke: transparent; }
+                .chart-pie-label { -fx-fill: -fx-text-background-color; }
+                .chart-pie-label-line { -fx-stroke: -leise; }
+
                 /* Klassen für eigene Elemente: Überschrift, Nebentext, farbige Leiste, abgesetzte Fläche */
                 .titel { -fx-font-size: 28px; -fx-font-weight: bold; }
                 .leise { -fx-text-fill: -leise; }
-                .leiste { -fx-background-color: -leiste; -fx-text-background-color: -auf-leiste; }
+                .leiste { -fx-background-color: -leiste; -fx-text-background-color: -auf-leiste; -symbol: -auf-leiste; }
                 .flaeche { -fx-background-color: -flaeche; }
                 """.formatted(r, width, Math.min(5, radius), onAccent().equals(on(accent, accent)) ? "-auf-akzent" : on(accent, accent),
                 contrast(accent, ground) >= 4.5 ? "-fx-accent" : "-fx-text-background-color"));
@@ -297,7 +333,7 @@ public record Theme(String name, Group group, String ground, String surface, Str
                     """;
             case OUTLINE -> """
 
-                    .button:hover, .toggle-button:hover { -fx-background-color: -fx-accent; -fx-text-fill: -auf-akzent; }
+                    .button:hover, .toggle-button:hover { -fx-background-color: -fx-accent; -fx-text-fill: -auf-akzent; -symbol: -auf-akzent; }
                     """;
             default -> "";
         };

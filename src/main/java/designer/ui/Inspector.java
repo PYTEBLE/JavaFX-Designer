@@ -1,14 +1,18 @@
 package designer.ui;
 
 import designer.Blocks;
+import designer.Exporter;
 import designer.Studio;
+import designer.Styles;
 import designer.model.Catalog;
+import designer.model.Charts;
 import designer.model.ControllerWriter;
 import designer.model.Css;
 import designer.model.Doc;
 import designer.model.Element;
 import designer.model.FxmlWriter;
 import designer.model.Sheet;
+import designer.model.Symbols;
 import designer.model.Style;
 import java.io.File;
 import java.io.IOException;
@@ -33,6 +37,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -67,6 +72,8 @@ public final class Inspector extends StackPane {
     private final Studio studio;
     private final Canvas canvas;
     private final Blocks blocks;
+    private final Styles styles;
+    private TextField styleName;
     private final VBox body = new VBox();
     private final ScrollPane scroll = new ScrollPane(body);
     /** Neue Felder melden sich hier an; für die Attributliste zeigt die Variable kurz auf deren eigene Liste. */
@@ -79,8 +86,9 @@ public final class Inspector extends StackPane {
     private String state = "";
     private String page = "aufbau";
 
-    public Inspector(Studio studio, Canvas canvas, Blocks blocks) {
+    public Inspector(Studio studio, Canvas canvas, Blocks blocks, Styles styles) {
         this.blocks = blocks;
+        this.styles = styles;
         this.studio = studio;
         this.canvas = canvas;
         getStyleClass().add("inspector");
@@ -200,20 +208,14 @@ public final class Inspector extends StackPane {
     private void document() {
         title("Fenster", studio.doc().name());
         body.getChildren().add(field("Dateiname", () -> studio.doc().title, () -> "", v -> studio.rename(studio.doc(), v)));
+        controller();
         VBox size = section("Startgröße");
         Element root = studio.doc().root;
         size.getChildren().add(pair(number("Breite", () -> root.get("prefWidth"), () -> "960", v -> startSize("prefWidth", v, canvas.testWidthProperty())),
                 number("Höhe", () -> root.get("prefHeight"), () -> "640", v -> startSize("prefHeight", v, canvas.testHeightProperty()))));
         sharedStyles();
         VBox code = section("Verbindung zum Code");
-        code.getChildren().add(field("Controller-Klasse", () -> studio.doc().controller, () -> "etwa app.HauptController", v -> {
-            if (!v.isEmpty() && !javax.lang.model.SourceVersion.isName(v)) {
-                studio.say("„" + v + "“ ist kein gültiger Klassenname.");
-                return;
-            }
-            studio.edit(null, () -> studio.doc().controller = v.isEmpty() ? null : v);
-        }));
-        code.getChildren().add(button("Controller-Gerüst kopieren", () -> {
+        code.getChildren().add(button("Controller-Klasse kopieren", () -> {
             ClipboardContent c = new ClipboardContent();
             c.putString(ControllerWriter.write(studio.doc()));
             Clipboard.getSystemClipboard().setContent(c);
@@ -226,7 +228,7 @@ public final class Inspector extends StackPane {
         g.getStyleClass().add("keys");
         String[][] k = {{"Strg K", "Baustein suchen"}, {"Entf", "Löschen"}, {"Strg D", "Verdoppeln"}, {"Pfeile", "Verschieben"}, {"Esc", "Behälter wählen"},
                 {"Strg Klick", "Mehrere wählen, oder vom Hintergrund aus einen Rahmen ziehen"}, {"Strg A", "Alles im Behälter wählen"},
-                {"Umschalt", "Beim Ziehen umhängen"}, {"Strg", "Beim Ziehen nicht einrasten"}, {"Strg Tab", "Nächstes Fenster"}, {"F5", "Vorschau"}};
+                {"Umschalt", "Beim Ziehen umhängen"}, {"Strg", "Beim Ziehen nicht einrasten"}, {"Strg Tab", "Nächstes Fenster"}, {"F5", "Vorschau"}, {"Strg E", "Exportieren"}};
         for (int i = 0; i < k.length; i++) {
             Label a = new Label(k[i][0]);
             a.getStyleClass().add("key");
@@ -260,6 +262,10 @@ public final class Inspector extends StackPane {
             for (String b : bases) list.getChildren().add(rule(b));
             if (bases.isEmpty()) list.getChildren().add(note("Wähle ein Element und stelle „Aussehen“ auf „Alle …“, um eine ganze Art auf einmal zu gestalten."));
         });
+        s.getChildren().add(saver("Als eigenen Stil speichern", "Name des Stils", Styles::problem, styles::exists, (n, had) -> {
+            studio.keepStyle(n, styles);
+            studio.say(had ? "Der Stil „" + n + "“ ist ersetzt. Andere Projekte behalten ihren bisherigen Stand." : "„" + n + "“ steht jetzt unten in der Leiste unter „Eigene“, in jedem Projekt.");
+        }));
     }
 
     private Node rootColor(String label, String property) {
@@ -344,6 +350,8 @@ public final class Inspector extends StackPane {
         body.getChildren().add(field("fx:id", () -> e.get("fx:id"), () -> "Name im Code", v -> {
             if (!studio.setFxId(e, v)) refresh();
         }));
+        if (e == studio.doc().root) controller();
+        if (ACTIONS.contains(e.type)) method(e);
         List<String> ids = new ArrayList<>(List.of("aufbau", "verhalten")), names = new ArrayList<>(List.of("Aufbau", "Verhalten"));
         if (styled(e)) {
             ids.add(1, "aussehen");
@@ -383,21 +391,69 @@ public final class Inspector extends StackPane {
 
     private void behave(Element e) {
         VBox behave = section("Im Programm");
-        if (ACTIONS.contains(e.type)) {
-            behave.getChildren().add(field("Methode beim Auslösen", () -> e.get("onAction") == null ? null : e.get("onAction").replaceFirst("^#", ""), () -> "etwa speichern", v -> {
-                if (!v.isEmpty() && !javax.lang.model.SourceVersion.isIdentifier(v)) {
-                    studio.say("„" + v + "“ geht nicht als Methodenname.");
-                    return;
-                }
-                studio.setAttr(e, "onAction", v.isEmpty() ? null : "#" + v);
-            }));
-        }
         behave.getChildren().add(bool(e, "disable", "Gesperrt"));
         if (Catalog.kindOf(e) == Catalog.Kind.NODE) {
             behave.getChildren().add(bool(e, "visible", "Sichtbar"));
         }
         if (OPENS.contains(e.type)) opens(e);
         attributes(e);
+    }
+
+    /** Der Controller gehört in JavaFX immer zum ganzen Fenster. */
+    private void controller() {
+        Doc d = studio.doc();
+        if (d.fxRoot) return;
+        body.getChildren().add(optional("Controller", () -> d.controller, () -> ControllerWriter.className(d), v -> {
+            if (v != null && !javax.lang.model.SourceVersion.isName(v)) {
+                studio.say("„" + v + "“ ist kein gültiger Klassenname.");
+                return;
+            }
+            studio.edit(null, () -> d.controller = v);
+            if (v == null && Exporter.handles(d)) studio.say("Dieses Fenster löst noch Methoden aus. Ohne Controller lässt sich sein FXML nicht laden.");
+        }));
+    }
+
+    /** Einzelne Elemente rufen eine Methode im Controller ihres Fensters auf; fehlt er noch, kommt er gleich mit. */
+    private void method(Element e) {
+        Doc d = studio.doc();
+        body.getChildren().add(optional("Methode", () -> e.get("onAction") == null ? null : e.get("onAction").replaceFirst("^#", ""), () -> ControllerWriter.methodName(d, e), v -> {
+            if (v != null && (!javax.lang.model.SourceVersion.isIdentifier(v) || javax.lang.model.SourceVersion.isKeyword(v))) {
+                studio.say("„" + v + "“ geht nicht als Methodenname.");
+                return;
+            }
+            boolean fresh = v != null && !d.fxRoot && d.controller == null;
+            studio.edit(null, () -> {
+                e.set("onAction", v == null ? null : "#" + v);
+                if (fresh) d.controller = ControllerWriter.className(d);
+            });
+            if (fresh) studio.say("Das Fenster hat jetzt auch einen Controller: " + d.controller + ".");
+        }));
+    }
+
+    /** Ein Häkchen, neben dem nach dem Setzen ein änderbarer Namensvorschlag steht. */
+    private Node optional(String what, Supplier<String> get, Supplier<String> wish, Consumer<String> set) {
+        TextField f = new TextField();
+        f.getStyleClass().addAll("s-field", "mono");
+        f.setAccessibleText("Name: " + what);
+        commit(f, get, () -> "", v -> {
+            // Leeren heißt nicht abwählen, dafür ist das Häkchen da.
+            if (!v.isEmpty()) set.accept(v);
+        }, false);
+        CheckBox c = (CheckBox) check(what + " hinzufügen", () -> get.get() != null, on -> {
+            set.accept(on ? wish.get() : null);
+        });
+        c.setMinWidth(USE_PREF_SIZE);
+        refreshers.add(() -> {
+            boolean on = get.get() != null;
+            c.setText(on ? what : what + " hinzufügen");
+            f.setVisible(on);
+            f.setManaged(on);
+        });
+        HBox.setHgrow(f, Priority.ALWAYS);
+        HBox h = new HBox(8, c, f);
+        h.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        h.setMinHeight(30);
+        return h;
     }
 
     private void opens(Element e) {
@@ -434,31 +490,54 @@ public final class Inspector extends StackPane {
 
     private void block(Element e) {
         VBox s = section("Eigener Baustein");
+        s.getChildren().add(saver("", "Name, etwa Kopfzeile", Blocks::problem, blocks::exists, (n, had) -> {
+            blocks.save(n, e, studio.doc());
+            studio.say(had ? "Der Baustein „" + n + "“ ist ersetzt. Schon eingefügte bleiben, wie sie sind." : "„" + n + "“ steht jetzt links bei den Bausteinen unter „Eigene“.");
+        }));
+    }
+
+    private interface Save {
+        void as(String name, boolean replaces) throws IOException;
+    }
+
+    /** Name und Knopf, mit denen etwas Eigenes in den Datenordner kommt. */
+    private Node saver(String label, String prompt, java.util.function.Function<String, String> problem, java.util.function.Predicate<String> exists, Save save) {
         TextField name = new TextField();
-        name.setPromptText("Name, etwa Kopfzeile");
-        name.setAccessibleText("Name des eigenen Bausteins");
+        name.setPromptText(prompt);
         name.getStyleClass().add("s-field");
-        Button save = button("Speichern", () -> {
-            String n = name.getText().trim(), wrong = Blocks.problem(n);
+        Button go = button("Speichern", () -> {
+            String n = name.getText().trim(), wrong = problem.apply(n);
             if (wrong != null) {
                 studio.say(wrong);
                 name.requestFocus();
                 return;
             }
             try {
-                boolean had = blocks.exists(n);
-                blocks.save(n, e, studio.doc());
+                save.as(n, exists.test(n));
                 name.clear();
-                studio.say(had ? "Der Baustein „" + n + "“ ist ersetzt. Schon eingefügte bleiben, wie sie sind." : "„" + n + "“ steht jetzt links bei den Bausteinen unter „Eigene“.");
             } catch (IOException x) {
-                studio.say("Der Baustein ließ sich nicht speichern: " + x.getMessage());
+                studio.say("Speichern ging nicht: " + x.getMessage());
             }
         });
-        name.textProperty().addListener(o -> save.setText(Blocks.problem(name.getText().trim()) == null && blocks.exists(name.getText().trim()) ? "Ersetzen" : "Speichern"));
-        name.setOnAction(a -> save.fire());
-        save.setMinWidth(USE_PREF_SIZE);
+        name.textProperty().addListener(o -> go.setText(problem.apply(name.getText().trim()) == null && exists.test(name.getText().trim()) ? "Ersetzen" : "Speichern"));
+        name.setOnAction(a -> go.fire());
+        go.setMinWidth(USE_PREF_SIZE);
         HBox.setHgrow(name, Priority.ALWAYS);
-        s.getChildren().add(new HBox(4, name, save));
+        Node row = labeled(label, new HBox(4, name, go));
+        name.setAccessibleText(prompt);
+        if (!label.isEmpty()) styleName = name;
+        return row;
+    }
+
+    /** Bringt das Feld nach vorn, in dem der jetzige Stil einen Namen bekommt. */
+    void nameStyle() {
+        studio.select((Element) null);
+        body.applyCss();
+        layout();
+        var at = body.sceneToLocal(styleName.localToScene(styleName.getLayoutBounds()));
+        double extra = body.getHeight() - scroll.getViewportBounds().getHeight();
+        if (extra > 0) scroll.setVvalue(Math.max(0, Math.min(1, (at.getMinY() - 120) / extra)));
+        styleName.requestFocus();
     }
 
     private void parts(Element e, Catalog.Type t) {
@@ -819,7 +898,8 @@ public final class Inspector extends StackPane {
             case BOOL -> bool(e, k, p.label());
             case NUMBER -> number(p.label(), () -> e.get(k), () -> actual(e, k), v -> studio.setAttr(e, k, v));
             case COLOR -> color(p.label(), () -> e.get(k), v -> studio.setAttr(e, k, v));
-            case LONG -> area(p.label(), () -> k.equals("text") ? FxmlWriter.plain(e.get(k)) : e.get(k), v -> studio.setAttr(e, k, k.equals("text") ? keep(e.get(k), v) : v));
+            case ICON -> symbol(e);
+            case LONG -> k.equals("#data") ? data(e, p) : area(p.label(), () -> k.equals("text") ? FxmlWriter.plain(e.get(k)) : e.get(k), v -> studio.setAttr(e, k, k.equals("text") ? keep(e.get(k), v) : v));
             case CHOICE -> p.options() == Catalog.POSITIONS ? nine(p.label(), () -> e.get(k), v -> studio.setAttr(e, k, v))
                     : segments(p.label(), p.options(), p.options().stream().map(o -> WORDS.getOrDefault(o, o)).toList(), () -> e.get(k) == null ? actual(e, k) : e.get(k), v -> studio.setAttr(e, k, v));
             case TEXT -> {
@@ -828,6 +908,88 @@ public final class Inspector extends StackPane {
                 yield k.equals("#image") ? new VBox(4, f, button("Bild wählen", () -> pick("Bilder", List.of("*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp"), v -> studio.setAttr(e, k, v)))) : f;
             }
         };
+    }
+
+    private Node data(Element e, Catalog.Prop p) {
+        Label wrong = note("");
+        refreshers.add(() -> {
+            List<String> bad = Charts.problems(e.type, e.get("#data"));
+            wrong.setText(bad.isEmpty() ? "" : "Ohne Namen oder Zahl, deshalb nicht im Diagramm: " + String.join(", ", bad));
+            wrong.setVisible(!bad.isEmpty());
+            wrong.setManaged(!bad.isEmpty());
+        });
+        VBox v = new VBox(4, area(p.label(), () -> e.get("#data"), x -> studio.setAttr(e, "#data", x)), wrong);
+        if (e.type.equals("PieChart")) v.getChildren().add(note("Im fertigen Programm setzt der Controller diese Werte, weil FXML sie nicht aufnehmen kann. Der Export schreibt ihn passend."));
+        return v;
+    }
+
+    /** Auswahl eines Symbols; die Liste klappt erst bei Bedarf auf. */
+    private Node symbol(Element e) {
+        Button open = button("Symbol wählen", () -> { }), away = button("", () -> studio.edit(null, () -> e.set("#icon", null).set("#iconSize", null).set("contentDisplay", null)));
+        open.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+        HBox.setHgrow(wide(open), Priority.ALWAYS);
+        away.setGraphic(new Icon("x"));
+        away.getStyleClass().add("tool");
+        away.setAccessibleText("Symbol entfernen");
+        TextField search = new TextField();
+        search.getStyleClass().add("s-field");
+        search.setPromptText("Symbol suchen");
+        search.setAccessibleText("Symbol suchen");
+        FlowPane grid = new FlowPane(2, 2);
+        ScrollPane list = new ScrollPane(grid);
+        list.getStyleClass().add("s-scroll");
+        list.setFitToWidth(true);
+        list.setPrefHeight(190);
+        list.setMinHeight(190);
+        list.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        VBox picker = new VBox(6, search, list);
+        picker.setVisible(false);
+        picker.setManaged(false);
+        Runnable fill = () -> {
+            grid.getChildren().clear();
+            for (Symbols.Symbol s : Symbols.find(search.getText())) {
+                Button b = button("", () -> {
+                    studio.setAttr(e, "#icon", s.name());
+                    picker.setVisible(false);
+                    picker.setManaged(false);
+                });
+                b.setGraphic(Icon.of(s));
+                b.getStyleClass().addAll("tool", "symbol-tile");
+                b.setAccessibleText("Symbol " + s.label());
+                b.setTooltip(new javafx.scene.control.Tooltip(s.label()));
+                chosen(b, s.name().equals(e.get("#icon")));
+                grid.getChildren().add(b);
+            }
+            if (grid.getChildren().isEmpty()) grid.getChildren().add(note("Kein Symbol gefunden."));
+        };
+        search.textProperty().addListener(o -> fill.run());
+        search.setOnAction(a -> {
+            if (grid.getChildren().get(0) instanceof Button b) b.fire();
+        });
+        open.setOnAction(a -> {
+            boolean on = !picker.isVisible();
+            picker.setVisible(on);
+            picker.setManaged(on);
+            if (!on) return;
+            fill.run();
+            search.requestFocus();
+        });
+        VBox more = new VBox(9, number("Symbolgröße", () -> e.get("#iconSize"), () -> String.valueOf(Symbols.SIZE), v -> studio.setAttr(e, "#iconSize", v)));
+        if (Catalog.kindOf(e) == Catalog.Kind.NODE) {
+            List<String> sides = List.of("LEFT", "RIGHT", "TOP");
+            more.getChildren().add(segments("Symbol steht", sides, sides.stream().map(WORDS::get).toList(), () -> e.get("contentDisplay") == null ? "LEFT" : e.get("contentDisplay"),
+                    v -> studio.setAttr(e, "contentDisplay", v.equals("LEFT") ? null : v)));
+        }
+        refreshers.add(() -> {
+            Symbols.Symbol s = Symbols.get(e.get("#icon"));
+            open.setText(s == null ? "Symbol wählen" : s.label());
+            open.setGraphic(s == null ? null : Icon.of(s));
+            for (Node n : List.of(away, more)) {
+                n.setVisible(s != null);
+                n.setManaged(s != null);
+            }
+        });
+        return new VBox(8, labeled("Symbol", new HBox(4, open, away)), picker, more);
     }
 
     /** Ein vorhandener Schlüssel wie %titel bleibt beim Bearbeiten ein Schlüssel, neuer Text bleibt Text. */

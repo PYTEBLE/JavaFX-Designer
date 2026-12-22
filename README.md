@@ -17,9 +17,26 @@ Die Leinwand zeigt keine Nachbildung: Jede Änderung wird als FXML geschrieben u
 
 Strg und Klick nimmt Elemente zur Auswahl dazu, ebenso ein Rahmen, der vom Hintergrund aus aufgezogen wird. Die Auswahl lässt sich zusammen verschieben, ausrichten, mit gleichen Abständen verteilen, einfärben und in einen Behälter legen.
 
+### Controller und Export
+
+Rechts beim Fenster kreuzt du „Controller hinzufügen“ an, daneben steht ein Namensvorschlag, den du ändern kannst. Bei Knöpfen, Feldern und Menüpunkten heißt das Häkchen „Methode hinzufügen“, weil in JavaFX das ganze Fenster einen Controller hat und die Elemente darin Methoden aufrufen.
+
+„Exportieren“ (Strg E) fragt, was mit soll:
+
+- Einzelne Dateien: FXML, CSS und Controller-Klassen, jedes für sich abwählbar.
+- Ganzes Projekt: ein Maven-Projekt mit Startklasse. In IntelliJ öffnen und `Main` starten, oder `mvn javafx:run`. Braucht Java 17 oder neuer.
+
+Ein zweiter Export in denselben Ordner ersetzt FXML und CSS nach Rückfrage. In vorhandenen Controllern ergänzt er nur, was fehlt; `pom.xml`, `Main` und `App` lässt er stehen.
+
+### Diagramme und Symbole
+
+Fünf Diagramme stehen links unter „Diagramme“, ihre Werte trägst du als Text ein, etwa `Umsatz: Jan 12; Feb 18`. Werte eines Kreisdiagramms kann FXML nicht aufnehmen, sie setzt der Controller. Symbole wählst du bei Knöpfen, Beschriftungen, Reitern und Menüs unter „Inhalt“. Sie stehen als Pfad im FXML und brauchen keine Bibliothek.
+
 ### Fertige Stile
 
 Die Leiste unten bietet 29 fertige Stile in den Gruppen Hell, Dunkel, Bunt und Besonders. Ein Klick gilt für alle Fenster des Projekts. Der Stil steht als eigener Abschnitt am Anfang von `stil.css`; eigene Angaben folgen dahinter, gehen vor und bleiben beim Wechsel erhalten. Einzeln gefärbte Elemente behalten ihre Farbe, bis du „Eigene Farben lösen“ wählst.
+
+„Als eigenen Stil speichern“ legt den jetzigen Stil samt deinen Änderungen unter `%APPDATA%\JavaFX Designer\stile` ab. Er steht danach in jedem Projekt unter „Eigene“.
 
 Für eigene Elemente gibt es die CSS-Klassen `titel`, `leise`, `haupt`, `leiste` und `flaeche`. Neue Stile kommen in `model/Theme`.
 
@@ -56,6 +73,7 @@ GitHub baut das Windows-Programm bei jedem Pull Request und hängt es an den Lau
 - `model`: Dokument, Bausteinkatalog, FXML lesen und schreiben. Neue Bausteine kommen in `Catalog`.
 - `ui`: Leinwand, Bausteine, Stilleiste, Gliederung, Eigenschaften, Fenster.
 - `Studio`: Zustand, Auswahl und Verlauf. Jede Änderung läuft über `Studio.edit`.
-- `Project`, `Blocks`, `Backup`: Ordner öffnen, eigene Bausteine, Sicherung.
+- `Exporter`: Dateien oder Maven-Projekt schreiben.
+- `Project`, `Blocks`, `Styles`, `Backup`: Ordner öffnen, eigene Bausteine und Stile, Sicherung.
 
 Schriften: Geist und Geist Mono unter der SIL Open Font License. Symbole: Lucide unter der ISC-Lizenz. Die Lizenztexte liegen bei den Dateien.

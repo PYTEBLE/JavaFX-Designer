@@ -11,7 +11,7 @@ public final class Catalog {
     public enum Kind { NODE, TITLED, TAB, MENU, ITEM, COLUMN }
 
     public enum Group {
-        LAYOUT("Anordnen"), INPUT("Eingeben"), SHOW("Zeigen"), DATA("Auflisten"), MENU("Menü"), SHAPE("Formen"), PART("Teile");
+        LAYOUT("Anordnen"), INPUT("Eingeben"), SHOW("Zeigen"), DATA("Auflisten"), CHART("Diagramme"), MENU("Menü"), SHAPE("Formen"), PART("Teile");
 
         public final String label;
 
@@ -20,7 +20,7 @@ public final class Catalog {
         }
     }
 
-    public enum Editor { TEXT, LONG, NUMBER, BOOL, CHOICE, COLOR }
+    public enum Editor { TEXT, LONG, NUMBER, BOOL, CHOICE, COLOR, ICON }
 
     public record Slot(String name, Kind kind, boolean many) {}
 
@@ -64,6 +64,7 @@ public final class Catalog {
         Prop group = text("#group", "Gruppe");
         Prop selected = bool("selected", "Ausgewählt");
         Prop fill = new Prop("fill", "Füllung", Editor.COLOR, List.of()), stroke = new Prop("stroke", "Kontur", Editor.COLOR, List.of());
+        Prop icon = new Prop("#icon", "Symbol", Editor.ICON, List.of());
         Prop strokeW = num("strokeWidth", "Konturstärke");
         Map<String, String> box = Map.of("prefWidth", "220", "prefHeight", "120");
 
@@ -90,22 +91,22 @@ public final class Catalog {
         add("Region", L, "Zwischenraum", Group.LAYOUT, List.of(), List.of(), Map.of("prefWidth", "40", "prefHeight", "24"));
         add("Group", "javafx.scene", "Gruppe", Group.LAYOUT, List.of(CHILDREN), List.of(), Map.of());
 
-        add("Button", C, "Knopf", Group.INPUT, List.of(), List.of(text, align, wrap, bool("defaultButton", "Enter löst aus"), bool("cancelButton", "Escape löst aus")), Map.of("text", "Knopf"));
+        add("Button", C, "Knopf", Group.INPUT, List.of(), List.of(text, icon, align, wrap, bool("defaultButton", "Enter löst aus"), bool("cancelButton", "Escape löst aus")), Map.of("text", "Knopf"));
         add("TextField", C, "Textfeld", Group.INPUT, List.of(), List.of(text, prompt, align, editable), Map.of("promptText", "Eingabe"));
         add("PasswordField", C, "Passwort", Group.INPUT, List.of(), List.of(prompt, align), Map.of("promptText", "Passwort"));
         add("TextArea", C, "Mehrzeilig", Group.INPUT, List.of(), List.of(new Prop("text", "Text", Editor.LONG, List.of()), prompt, wrap, editable), Map.of("prefWidth", "220", "prefHeight", "90", "wrapText", "true"));
         add("CheckBox", C, "Häkchen", Group.INPUT, List.of(), List.of(text, selected, bool("allowIndeterminate", "Dritter Zustand")), Map.of("text", "Auswahl"));
         add("RadioButton", C, "Entweder-oder", Group.INPUT, List.of(), List.of(text, selected, group), Map.of("text", "Option"));
-        add("ToggleButton", C, "Umschalter", Group.INPUT, List.of(), List.of(text, selected, group), Map.of("text", "Umschalten"));
+        add("ToggleButton", C, "Umschalter", Group.INPUT, List.of(), List.of(text, icon, selected, group), Map.of("text", "Umschalten"));
         add("ComboBox", C, "Ausklappliste", Group.INPUT, List.of(), List.of(items, prompt, editable), Map.of("#items", "Erste\nZweite\nDritte", "promptText", "Wählen"));
         add("ChoiceBox", C, "Auswahlliste", Group.INPUT, List.of(), List.of(items), Map.of("#items", "Erste\nZweite\nDritte", "prefWidth", "140"));
         add("DatePicker", C, "Datum", Group.INPUT, List.of(), List.of(prompt, editable, bool("showWeekNumbers", "Kalenderwochen")), Map.of("promptText", "Datum"));
         add("ColorPicker", C, "Farbwahl", Group.INPUT, List.of(), List.of(), Map.of());
         add("Slider", C, "Regler", Group.INPUT, List.of(), List.of(num("min", "Von"), num("max", "Bis"), num("value", "Wert"), num("majorTickUnit", "Teilung"),
                 bool("showTickMarks", "Striche"), bool("showTickLabels", "Zahlen"), bool("snapToTicks", "Einrasten"), orientation), Map.of("value", "40", "max", "100"));
-        add("Hyperlink", C, "Verweis", Group.INPUT, List.of(), List.of(text, wrap), Map.of("text", "Mehr dazu"));
+        add("Hyperlink", C, "Verweis", Group.INPUT, List.of(), List.of(text, icon, wrap), Map.of("text", "Mehr dazu"));
 
-        add("Label", C, "Beschriftung", Group.SHOW, List.of(), List.of(text, align, choice("textAlignment", "Zeilen", List.of("LEFT", "CENTER", "RIGHT", "JUSTIFY")), wrap), Map.of("text", "Beschriftung"));
+        add("Label", C, "Beschriftung", Group.SHOW, List.of(), List.of(text, icon, align, choice("textAlignment", "Zeilen", List.of("LEFT", "CENTER", "RIGHT", "JUSTIFY")), wrap), Map.of("text", "Beschriftung"));
         add("Text", "javafx.scene.text", "Fließtext", Group.SHOW, List.of(), List.of(new Prop("text", "Text", Editor.LONG, List.of()), num("wrappingWidth", "Umbruchbreite"),
                 choice("textAlignment", "Zeilen", List.of("LEFT", "CENTER", "RIGHT", "JUSTIFY")), fill), Map.of("text", "Fließtext"));
         add("ImageView", "javafx.scene.image", "Bild", Group.SHOW, List.of(), List.of(text("#image", "Bilddatei"), num("fitWidth", "Breite"), num("fitHeight", "Höhe"), bool("preserveRatio", "Seitenverhältnis halten"), bool("smooth", "Glätten")),
@@ -119,19 +120,30 @@ public final class Catalog {
         add("TreeView", C, "Baum", Group.DATA, List.of(), List.of(bool("showRoot", "Wurzel zeigen")), Map.of("prefWidth", "180", "prefHeight", "140"));
         add("Pagination", C, "Seiten", Group.DATA, List.of(), List.of(num("pageCount", "Seitenzahl"), num("currentPageIndex", "Aktuelle Seite")), Map.of("pageCount", "5", "prefWidth", "280", "prefHeight", "120"));
 
+        String chart = "javafx.scene.chart", months = "Umsatz: Jan 12; Feb 18; Mär 15; Apr 24\nKosten: Jan 9; Feb 11; Mär 13; Apr 14";
+        Prop title = text("title", "Titel"), xLabel = text("#xLabel", "Achse unten"), yLabel = text("#yLabel", "Achse links"), legend = bool("legendVisible", "Legende");
+        Prop rows = new Prop("#data", "Werte, etwa Umsatz: Jan 12; Feb 18", Editor.LONG, List.of());
+        Map<String, String> plot = Map.of("prefWidth", "420", "prefHeight", "280", "#data", months);
+        add("BarChart", chart, "Säulen", Group.CHART, List.of(), List.of(title, rows, xLabel, yLabel, legend, num("categoryGap", "Abstand der Gruppen"), num("barGap", "Abstand der Säulen")), plot);
+        add("StackedBarChart", chart, "Säulen gestapelt", Group.CHART, List.of(), List.of(title, rows, xLabel, yLabel, legend, num("categoryGap", "Abstand der Gruppen")), plot);
+        add("LineChart", chart, "Linien", Group.CHART, List.of(), List.of(title, rows, xLabel, yLabel, legend, bool("createSymbols", "Punkte zeigen")), plot);
+        add("AreaChart", chart, "Flächen", Group.CHART, List.of(), List.of(title, rows, xLabel, yLabel, legend, bool("createSymbols", "Punkte zeigen")), plot);
+        add("PieChart", chart, "Kreisdiagramm", Group.CHART, List.of(), List.of(title, new Prop("#data", "Werte, je Zeile etwa Nord 40", Editor.LONG, List.of()), legend, bool("labelsVisible", "Namen am Stück"), num("startAngle", "Drehung")),
+                Map.of("prefWidth", "320", "prefHeight", "280", "#data", "Nord 40\nOst 25\nSüd 20\nWest 15"));
+
         add("MenuBar", C, "Menüleiste", Group.MENU, List.of(new Slot("menus", Kind.MENU, true)), List.of(), Map.of());
-        add("MenuButton", C, "Menüknopf", Group.MENU, List.of(new Slot("items", Kind.ITEM, true)), List.of(text), Map.of("text", "Mehr"));
-        add("SplitMenuButton", C, "Geteilter Knopf", Group.MENU, List.of(new Slot("items", Kind.ITEM, true)), List.of(text), Map.of("text", "Senden"));
+        add("MenuButton", C, "Menüknopf", Group.MENU, List.of(new Slot("items", Kind.ITEM, true)), List.of(text, icon), Map.of("text", "Mehr"));
+        add("SplitMenuButton", C, "Geteilter Knopf", Group.MENU, List.of(new Slot("items", Kind.ITEM, true)), List.of(text, icon), Map.of("text", "Senden"));
 
         add("Rectangle", S, "Rechteck", Group.SHAPE, List.of(), List.of(num("width", "Breite"), num("height", "Höhe"), num("arcWidth", "Rundung quer"), num("arcHeight", "Rundung hoch"), fill, stroke, strokeW), Map.of("width", "120", "height", "70", "fill", "#7a9b76"));
         add("Circle", S, "Kreis", Group.SHAPE, List.of(), List.of(num("radius", "Radius"), fill, stroke, strokeW), Map.of("radius", "36", "fill", "#c8643c"));
         add("Ellipse", S, "Ellipse", Group.SHAPE, List.of(), List.of(num("radiusX", "Radius quer"), num("radiusY", "Radius hoch"), fill, stroke, strokeW), Map.of("radiusX", "60", "radiusY", "34", "fill", "#d9a441"));
         add("Line", S, "Linie", Group.SHAPE, List.of(), List.of(num("startX", "Von quer"), num("startY", "Von hoch"), num("endX", "Bis quer"), num("endY", "Bis hoch"), stroke, strokeW), Map.of("endX", "140", "stroke", "#2b2420", "strokeWidth", "2"));
 
-        add("Tab", C, "Reiter", Kind.TAB, Group.PART, List.of(one("content")), List.of(text, bool("closable", "Schließbar")), Map.of("text", "Reiter"));
+        add("Tab", C, "Reiter", Kind.TAB, Group.PART, List.of(one("content")), List.of(text, icon, bool("closable", "Schließbar")), Map.of("text", "Reiter"));
         add("TableColumn", C, "Spalte", Kind.COLUMN, Group.PART, List.of(new Slot("columns", Kind.COLUMN, true)), List.of(text, num("prefWidth", "Breite"), num("minWidth", "Mindestbreite"), bool("sortable", "Sortierbar"), bool("resizable", "Breite änderbar")), Map.of("text", "Spalte", "prefWidth", "120"));
-        add("Menu", C, "Menü", Kind.MENU, Group.PART, List.of(new Slot("items", Kind.ITEM, true)), List.of(text), Map.of("text", "Menü"));
-        add("MenuItem", C, "Menüpunkt", Kind.ITEM, Group.PART, List.of(), List.of(text, text("accelerator", "Tastenkürzel, etwa Shortcut+S")), Map.of("text", "Menüpunkt"));
+        add("Menu", C, "Menü", Kind.MENU, Group.PART, List.of(new Slot("items", Kind.ITEM, true)), List.of(text, icon), Map.of("text", "Menü"));
+        add("MenuItem", C, "Menüpunkt", Kind.ITEM, Group.PART, List.of(), List.of(text, icon, text("accelerator", "Tastenkürzel, etwa Shortcut+S")), Map.of("text", "Menüpunkt"));
         add("CheckMenuItem", C, "Menüpunkt mit Haken", Kind.ITEM, Group.PART, List.of(), List.of(text, selected), Map.of("text", "Option"));
         add("SeparatorMenuItem", C, "Menütrenner", Kind.ITEM, Group.PART, List.of(), List.of(), Map.of());
     }

@@ -59,7 +59,9 @@ public final class FxmlWriter {
     private void need(String name) {
         if (name.contains(":")) return;
         String fqcn = doc.resolve(name);
-        if (fqcn != null) imports.add(fqcn);
+        // Innere Klassen findet der FXMLLoader nur über einen Sammelimport.
+        if (fqcn != null && fqcn.contains("$")) imports.add(fqcn.substring(0, fqcn.lastIndexOf('.')) + ".*");
+        else if (fqcn != null) imports.add(fqcn);
         else unresolved = true;
     }
 
@@ -85,6 +87,9 @@ public final class FxmlWriter {
             if (placeholder && !k.contains(".") && !Set.of("layoutX", "layoutY", "prefWidth", "prefHeight", "minWidth", "minHeight", "maxWidth", "maxHeight").contains(k)) return;
             attribute(attrs, k, v);
         });
+        // Auf der Leinwand würde sonst jede Änderung das Diagramm neu aufbauen lassen.
+        if (e.type.equals("PieChart") && e.get("#data") != null) attrs.put("userData", literal(e.get("#data")));
+        if (design && Charts.is(e.type)) attrs.put("animated", "false");
         if (placeholder) attrs.put("style", "-fx-border-color: #a3452a; -fx-border-style: dashed; -fx-background-color: #a3452a22;");
 
         List<Raw> nested = placeholder ? new ArrayList<>() : nested(e, attrs);
@@ -150,6 +155,9 @@ public final class FxmlWriter {
         if (v != null) list.add(new Raw("rowConstraints", Map.of(), Tracks.toRaw(v, false), ""));
         v = e.get("#image");
         if (v != null) list.add(Raw.of("image", Map.of(), Raw.of("Image", Map.of("url", v))));
+        Raw icon = Symbols.write(e);
+        if (icon != null) list.add(icon);
+        if (Charts.is(e.type)) list.addAll(Charts.write(e));
         v = e.get("#items");
         if (v != null) {
             List<Raw> strings = v.lines().map(line -> Raw.of("String", Map.of("fx:value", line))).toList();

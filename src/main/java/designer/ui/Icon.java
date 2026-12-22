@@ -33,6 +33,13 @@ final class Icon extends StackPane {
         show(name);
     }
 
+    /** Eines der Symbole, die der Nutzer in seinen Entwurf setzen kann. */
+    static Icon of(designer.model.Symbols.Symbol s) {
+        Icon i = new Icon("foreign");
+        i.path.setContent(s.path());
+        return i;
+    }
+
     void show(String name) {
         path.setContent(PATHS.getProperty(name, PATHS.getProperty("foreign")));
     }

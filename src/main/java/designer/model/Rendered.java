@@ -39,6 +39,7 @@ public final class Rendered {
         doc.root.walk(e -> {
             Object o = loader.getNamespace().get(FxmlWriter.designId(e));
             if (o != null) r.objects.put(e.uid, o);
+            if (o instanceof javafx.scene.chart.PieChart pie) Charts.slices(e).forEach(s -> pie.getData().add(new javafx.scene.chart.PieChart.Data(s.name(), s.value())));
         });
         return r;
     }
