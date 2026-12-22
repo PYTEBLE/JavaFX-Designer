@@ -30,7 +30,7 @@ public final class Drive {
         System.setProperty("designer.daten", home.toString());
         Fx.on(() -> {
             App.loadFonts();
-            studio = new Studio(Shell.template("leer"));
+            studio = new Studio(Shell.fresh("leer"));
             stage = new Stage();
             shell = new Shell(stage, studio);
             stage.setScene(new Scene(shell, 1480, 920));
@@ -94,6 +94,7 @@ public final class Drive {
         check(studio.doc().width() == 960, "Startgröße bleibt dabei unverändert");
         open("verwaltung");
         Element table = studio.doc().root.childrenIn("center").get(0).children.get(0), split = table.parent;
+        button("Gliederung");
         Point2D a1 = rowOf(table), b1 = rowOf(split.children.get(1));
         drag(a1, b1.add(0, 10));
         check(split.children.get(1).type.equals("TableView") || studio.doc().root.childrenIn("center").get(0).children.get(1).children.contains(table), "In der Gliederung umgehängt");
@@ -143,6 +144,16 @@ public final class Drive {
     /** Stile, Mehrfachauswahl, eigene Bausteine, mehrere Fenster, Sicherung. */
     static void extras(java.nio.file.Path home) throws Exception {
         fire("Helle oder dunkle Oberfläche");
+        open("anmeldung");
+        button("Bausteine");
+        shot("c-anfang");
+        for (String t : new String[] {"Nacht", "Beere", "Neon", "Fenster 95"}) {
+            style(t);
+            shot("c-" + t);
+        }
+        check("Fenster 95".equals(designer.model.Theme.current(studio.doc().sheet.text)), "Stil gewechselt");
+        combo(KeyCode.Z);
+        check("Neon".equals(designer.model.Theme.current(studio.doc().sheet.text)), "Rückgängig holt den vorigen Stil zurück");
         open("leer");
         Element[] b = new Element[3];
         double[][] at = {{80, 80}, {260, 150}, {420, 110}};
@@ -200,7 +211,9 @@ public final class Drive {
         check(studio.windows().size() == 2 && studio.doc().title.equals("Anmeldung.fxml"), "Zweites Fenster: " + studio.doc().title);
         Element login = studio.doc().root.children.get(1).children.get(5), form = login.parent;
         int kids = form.children.size();
-        Point2D from = Fx.on(() -> { combo0(); return null; }) == null ? own() : null;
+        button("Bausteine");
+        combo0();
+        Point2D from = own();
         drag(from, at(login).add(0, 30));
         check(form.children.size() == kids + 1 && form.children.stream().anyMatch(e -> e.type.equals("HBox")), "Baustein im zweiten Fenster abgelegt");
         click(at(login), 1);
@@ -243,7 +256,7 @@ public final class Drive {
         check(save != null, "Sicherung geschrieben");
         java.nio.file.Files.move(save, save.resolveSibling("999999999-1-a.sicherung"));
         Fx.on(() -> {
-            studio = new Studio(Shell.template("leer"));
+            studio = new Studio(Shell.fresh("leer"));
             shell = new Shell(stage, studio);
             stage.getScene().setRoot(shell);
             shell.showStart(true);
@@ -260,7 +273,11 @@ public final class Drive {
         }
     }
 
-    static void combo0() {
+    static void combo0() throws Exception {
+        Fx.on(() -> { combo1(); return null; });
+    }
+
+    static void combo1() {
         for (Node n : shell.lookupAll(".jump")) if (((javafx.scene.control.Button) n).getText().equals("Eigene")) ((javafx.scene.control.Button) n).fire();
     }
 
@@ -272,6 +289,11 @@ public final class Drive {
     static void fire(String accessible) throws Exception {
         Fx.on(() -> { shell.lookupAll(".s-btn").stream().filter(b -> accessible.equals(b.getAccessibleText())).map(b -> (javafx.scene.control.Button) b).findFirst().orElseThrow(() -> new IllegalStateException(accessible)).fire(); return null; });
         pause(150);
+    }
+
+    static void style(String name) throws Exception {
+        Fx.on(() -> { shell.lookupAll(".style-tile").stream().filter(b -> ("Stil " + name).equals(b.getAccessibleText())).map(b -> (javafx.scene.control.Button) b).findFirst().get().fire(); return null; });
+        pause(200);
     }
 
     /** Klickt wirklich auf den Knopf mit diesem Text. */
@@ -292,7 +314,7 @@ public final class Drive {
     }
 
     static void open(String t) throws Exception {
-        Fx.on(() -> { studio.open(Shell.template(t)); return null; });
+        Fx.on(() -> { studio.open(Shell.fresh(t)); return null; });
         pause(150);
     }
 

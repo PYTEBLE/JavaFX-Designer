@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
 import javafx.scene.Group;
@@ -27,10 +28,8 @@ import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
-import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
@@ -38,20 +37,21 @@ import javafx.scene.layout.VBox;
 import javafx.scene.shape.Rectangle;
 import javafx.scene.transform.Scale;
 
-/** Die Leiste mit Bausteinen. Jede Kachel zeigt das echte Bedienelement, nicht ein Symbol dafür. */
+/** Der Reiter mit Bausteinen. Jede Kachel zeigt das echte Bedienelement, nicht ein Symbol dafür. */
 public final class Tray extends BorderPane {
     private final Studio studio;
     private final Canvas canvas;
     private final Pane ghostLayer;
-    private final HBox strip = new HBox();
+    private final VBox strip = new VBox();
     private final TextField search = new TextField();
     private final Label none = new Label("Kein Baustein heißt so.");
     private final List<Tile> tiles = new ArrayList<>();
     private Label ghost;
     private boolean compact;
+    private Consumer<Boolean> onDrag = on -> { };
     private Node jumpList;
     private final Blocks blocks;
-    private final HBox ownRow = new HBox();
+    private final FlowPane ownRow = new FlowPane();
     private final VBox own;
     private Button ownJump;
 
@@ -60,7 +60,7 @@ public final class Tray extends BorderPane {
         this.studio = studio;
         this.canvas = canvas;
         this.ghostLayer = ghostLayer;
-        getStyleClass().add("tray");
+        getStyleClass().add("parts");
         search.setPromptText("Baustein suchen");
         search.setAccessibleText("Baustein suchen");
         search.getStyleClass().add("s-field");
@@ -77,11 +77,11 @@ public final class Tray extends BorderPane {
                 e.consume();
             }
         });
-        strip.getStyleClass().add("tray-strip");
+        strip.getStyleClass().add("parts-strip");
         Label mine = new Label("Eigene");
         mine.getStyleClass().add("tray-head");
         mine.setMinWidth(Region.USE_PREF_SIZE);
-        ownRow.getStyleClass().add("tray-row");
+        ownRow.getStyleClass().add("parts-row");
         own = new VBox(mine, ownRow);
         own.getStyleClass().add("tray-group");
         strip.getChildren().add(own);
@@ -89,8 +89,8 @@ public final class Tray extends BorderPane {
             Label head = new Label(g.label);
             head.getStyleClass().add("tray-head");
             head.setMinWidth(Region.USE_PREF_SIZE);
-            HBox row = new HBox();
-            row.getStyleClass().add("tray-row");
+            FlowPane row = new FlowPane();
+            row.getStyleClass().add("parts-row");
             for (Catalog.Type t : Catalog.in(g)) {
                 Tile tile = new Tile(t.label(), t.name(), t.kind(), picture(t));
                 tile.make = () -> Catalog.create(t.name());
@@ -107,33 +107,25 @@ public final class Tray extends BorderPane {
         strip.getChildren().add(none);
         ScrollPane scroll = new ScrollPane(strip);
         scroll.getStyleClass().add("s-scroll");
-        scroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
-        scroll.setFitToHeight(true);
-        // Ein gewöhnliches Mausrad soll die Leiste zur Seite bewegen.
-        scroll.addEventFilter(ScrollEvent.SCROLL, e -> {
-            double d = e.getDeltaX() != 0 ? e.getDeltaX() : e.getDeltaY();
-            double extra = strip.getWidth() - scroll.getViewportBounds().getWidth();
-            if (extra > 0) scroll.setHvalue(scroll.getHvalue() - d / extra);
-            e.consume();
-        });
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.setFitToWidth(true);
         FlowPane jumps = new FlowPane();
         jumps.getStyleClass().add("tray-jumps");
         for (int i = 0; i <= Catalog.Group.values().length; i++) {
             Node target = strip.getChildren().get(i);
             Button b = Inspector.button(i == 0 ? "Eigene" : Catalog.Group.values()[i - 1].label, () -> {
                 search.clear();
-                double extra = strip.getWidth() - scroll.getViewportBounds().getWidth();
-                if (extra > 0) scroll.setHvalue(Math.min(1, target.getBoundsInParent().getMinX() / extra));
+                double extra = strip.getHeight() - scroll.getViewportBounds().getHeight();
+                if (extra > 0) scroll.setVvalue(Math.min(1, target.getBoundsInParent().getMinY() / extra));
             });
             b.getStyleClass().add("jump");
             jumps.getChildren().add(b);
             if (i == 0) ownJump = b;
         }
-        jumps.setPrefWrapLength(222);
         jumpList = jumps;
         VBox left = new VBox(search, jumps);
-        left.getStyleClass().add("tray-search");
-        setLeft(left);
+        left.getStyleClass().add("parts-search");
+        setTop(left);
         setCenter(scroll);
         blocks.onChange(this::own);
         own();
@@ -161,9 +153,6 @@ public final class Tray extends BorderPane {
         ownRow.getChildren().addAll(mine);
         ownJump.setVisible(!mine.isEmpty());
         ownJump.setManaged(!mine.isEmpty());
-        boolean c = compact;
-        compact = !c;
-        setCompact(c);
         filter();
     }
 
@@ -182,22 +171,23 @@ public final class Tray extends BorderPane {
         }
     }
 
+    /** Meldet, ob gerade ein Baustein unterwegs ist. */
+    public void setOnDrag(Consumer<Boolean> r) {
+        onDrag = r;
+    }
+
     public void focusSearch() {
         search.requestFocus();
         search.selectAll();
     }
 
-    /** In niedrigen Fenstern bleiben nur die Namen stehen. */
+    /** In niedrigen Fenstern fallen die Sprungmarken weg. */
     public void setCompact(boolean c) {
         if (compact == c) return;
         compact = c;
         // In niedrigen Fenstern reicht die Höhe nur für das Suchfeld.
         jumpList.setVisible(!c);
         jumpList.setManaged(!c);
-        tiles.forEach(t -> {
-            t.picture.setVisible(!c);
-            t.picture.setManaged(!c);
-        });
     }
 
     private void filter() {
@@ -210,7 +200,7 @@ public final class Tray extends BorderPane {
         boolean any = false;
         for (Node g : strip.getChildren()) {
             if (!(g instanceof VBox box)) continue;
-            boolean show = ((HBox) box.getChildren().get(1)).getChildren().stream().anyMatch(Node::isVisible);
+            boolean show = ((FlowPane) box.getChildren().get(1)).getChildren().stream().anyMatch(Node::isVisible);
             g.setVisible(show);
             g.setManaged(show);
             any |= show;
@@ -231,6 +221,8 @@ public final class Tray extends BorderPane {
             this.label = label;
             this.sub = sub;
             getStyleClass().add("tile");
+            // Zwei Spalten, wie breit die Tafel auch ist; der Rest bleibt für den Bildlauf.
+            prefWidthProperty().bind(strip.widthProperty().subtract(22).divide(2));
             setFocusTraversable(true);
             setAccessibleText(label + ", " + sub);
             setAccessibleRole(javafx.scene.AccessibleRole.BUTTON);
@@ -254,6 +246,7 @@ public final class Tray extends BorderPane {
                     ghost.setMouseTransparent(true);
                     ghost.setManaged(false);
                     ghostLayer.getChildren().add(ghost);
+                    onDrag.accept(true);
                     ghost.applyCss();
                     ghost.autosize();
                 }
@@ -264,6 +257,7 @@ public final class Tray extends BorderPane {
             setOnMouseReleased(e -> {
                 if (e.getButton() != MouseButton.PRIMARY) return;
                 ghostLayer.getChildren().remove(ghost);
+                onDrag.accept(false);
                 ghost = null;
                 boolean[] placed = {true};
                 if (!dragged) add();

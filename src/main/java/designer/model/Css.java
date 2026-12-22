@@ -48,8 +48,24 @@ public final class Css {
         return found;
     }
 
-    /** Setzt eine Angabe oder entfernt sie bei leerem Wert. Leere Regeln verschwinden. */
+    /** Der Teil hinter der Farbvorlage: das, was der Nutzer selbst gestaltet hat. */
+    public static String own(String css) {
+        return css.substring(Theme.end(css));
+    }
+
+    /**
+     * Setzt eine Angabe oder entfernt sie bei leerem Wert. Leere Regeln verschwinden.
+     * Die Farbvorlage bleibt unberührt; eigene Angaben stehen dahinter und gehen vor.
+     */
     public static String set(String css, String selector, String property, String value) {
+        String own = own(css);
+        String next = change(own, selector, property, value);
+        if (next.equals(own)) return css;
+        String theme = css.substring(0, css.length() - own.length());
+        return theme.isEmpty() || next.isBlank() ? theme + next.stripLeading() : theme + "\n" + next.stripLeading();
+    }
+
+    private static String change(String css, String selector, String property, String value) {
         String s = selector(selector);
         boolean remove = value == null || value.isBlank();
         List<Rule> all = rules(css);
@@ -65,7 +81,7 @@ public final class Css {
                 while (from > r.body && (css.charAt(from - 1) == ' ' || css.charAt(from - 1) == '\t')) from--;
                 if (from > r.body && css.charAt(from - 1) == '\n') from--;
                 // Auch frühere gleiche Angaben müssen weg, sonst käme dort ein alter Wert zum Vorschein.
-                return set(dropEmpty(css.substring(0, from) + css.substring(to), s), selector, property, null);
+                return change(dropEmpty(css.substring(0, from) + css.substring(to), s), selector, property, null);
             }
         }
         if (remove) return css;
@@ -83,8 +99,8 @@ public final class Css {
     }
 
     public static String remove(String css, String selector) {
-        String s = selector(selector);
-        for (Rule r : rules(css)) if (r.selector.equals(s)) return remove(cut(css, r), selector);
+        String s = selector(selector), own = own(css), theme = css.substring(0, css.length() - own.length());
+        for (Rule r : rules(own)) if (r.selector.equals(s)) return remove(theme + cut(own, r), selector);
         return css;
     }
 

@@ -8,6 +8,7 @@ import designer.model.Doc;
 import designer.model.Element;
 import designer.model.FxmlReader;
 import designer.model.Rendered;
+import designer.model.Theme;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -65,6 +66,7 @@ public final class Shell extends Pane {
     private final Structure structure;
     private final Inspector inspector;
     private final Tray tray;
+    private final Gallery gallery;
     private final BorderlessSheet sheet;
     private final HBox hud = new HBox();
     private final HBox sizes = new HBox();
@@ -95,6 +97,9 @@ public final class Shell extends Pane {
         structure = new Structure(studio);
         ghosts.setMouseTransparent(true);
         tray = new Tray(studio, canvas, ghosts, blocks);
+        // In schmalen Fenstern liegt die Tafel über dem Entwurf und macht beim Ziehen Platz.
+        tray.setOnDrag(on -> sheetPane().setOpacity(on && narrow() ? 0.25 : 1));
+        gallery = new Gallery(studio);
         inspector = new Inspector(studio, canvas, blocks);
         sheet = new BorderlessSheet();
         openSheet = tool("left", null, "FXML ein- und ausblenden", () -> flip(true));
@@ -107,11 +112,11 @@ public final class Shell extends Pane {
         toast.setAccessibleRole(javafx.scene.AccessibleRole.TEXT);
         toastTimer.setOnFinished(e -> toast.setVisible(false));
         start.setVisible(false);
-        for (Region r : List.of(hud, tray, inspector, sheet, toast, start, ghosts)) {
+        for (Region r : List.of(hud, gallery, inspector, sheet, toast, start, ghosts)) {
             r.getStylesheets().add(css);
             r.getStyleClass().add("studio");
         }
-        getChildren().addAll(canvas, hud, tray, sheet, inspector, toast, start, ghosts);
+        getChildren().addAll(canvas, hud, gallery, sheet, inspector, toast, start, ghosts);
         theme(prefs.getBoolean("dark", true));
 
         studio.setNotifier(this::say);
@@ -146,6 +151,8 @@ public final class Shell extends Pane {
     }
 
     private final class BorderlessSheet extends VBox {
+        private final List<Button> all = new ArrayList<>();
+
         BorderlessSheet() {
             getStyleClass().add("sheet");
             HBox file = new HBox(tool("neu", "Neu", "Neues Projekt, Strg N", () -> showStart(true)), tool("open", "Öffnen", "FXML-Datei mit den übrigen Fenstern ihres Ordners öffnen, Strg O", Shell.this::chooseOpen),
@@ -167,25 +174,30 @@ public final class Shell extends Pane {
             windowRows.heightProperty().addListener((o, was, is) -> list.setPrefHeight(Math.min(is.doubleValue(), 128) + 10));
             HBox tabs = new HBox();
             tabs.getStyleClass().addAll("segments", "sheet-tabs");
-            List<Button> all = new ArrayList<>();
-            String[] names = {"Gliederung", "FXML", "CSS"};
-            for (Structure.View v : Structure.View.values()) {
-                Button b = Inspector.button(names[v.ordinal()], () -> { });
-                b.setOnAction(e -> view(all, b, v));
+            String[] names = {"Bausteine", "Gliederung", "FXML", "CSS"};
+            for (int i = 0; i < names.length; i++) {
+                int at = i;
+                Button b = Inspector.button(names[i], () -> show(at));
                 b.getStyleClass().add("seg");
                 b.setMaxWidth(Double.MAX_VALUE);
+                b.setMinWidth(USE_PREF_SIZE);
                 HBox.setHgrow(b, Priority.ALWAYS);
                 all.add(b);
             }
             tabs.getChildren().addAll(all);
-            view(all, all.get(0), Structure.View.TREE);
-            VBox.setVgrow(structure, Priority.ALWAYS);
-            getChildren().addAll(file, top, list, tabs, structure);
+            StackPane pages = new StackPane(tray, structure);
+            pages.setMinHeight(0);
+            VBox.setVgrow(pages, Priority.ALWAYS);
+            show(0);
+            getChildren().addAll(file, top, list, tabs, pages);
         }
 
-        private void view(List<Button> all, Button on, Structure.View v) {
-            all.forEach(b -> b.pseudoClassStateChanged(CHOSEN, b == on));
-            structure.show(v);
+        /** 0 zeigt die Bausteine, danach folgen die Ansichten der Gliederung. */
+        void show(int page) {
+            all.forEach(b -> b.pseudoClassStateChanged(CHOSEN, b == all.get(page)));
+            tray.setVisible(page == 0);
+            structure.setVisible(page > 0);
+            if (page > 0) structure.show(Structure.View.values()[page - 1]);
         }
     }
 
@@ -206,6 +218,17 @@ public final class Shell extends Pane {
             b.pseudoClassStateChanged(CHOSEN, d == studio.doc());
             windowRows.getChildren().add(b);
         }
+    }
+
+    private Region sheetPane() {
+        return sheet;
+    }
+
+    private void findPart() {
+        sheet.show(0);
+        if (narrow() && !sheetOpen) flip(true);
+        // Erst nach dem Anordnen nimmt ein eben noch verstecktes Feld die Tastatur an.
+        javafx.application.Platform.runLater(tray::focusSearch);
     }
 
     private void addWindow() {
@@ -315,7 +338,8 @@ public final class Shell extends Pane {
         double w = getWidth(), h = getHeight();
         boolean narrow = narrow(), low = h < 660;
         double m = 10, sheetW = Math.max(264, Math.min(340, w * 0.21)), inspectorW = Math.max(268, Math.min(320, w * 0.2));
-        tray.setCompact(low);
+        tray.setCompact(h < 760);
+        gallery.setCompact(low);
         boolean showSheet = !narrow || sheetOpen, showInspector = !narrow || inspectorOpen;
         double left = narrow ? m : sheetW + 2 * m, right = narrow ? m : inspectorW + 2 * m, mid = w - left - right;
 
@@ -337,8 +361,8 @@ public final class Shell extends Pane {
         adopt.setVisible(offerSize && mid > 700);
         double hudH = Math.ceil(hud.prefHeight(mid));
         hud.resizeRelocate(left, m, mid, hudH);
-        double trayH = Math.ceil(tray.prefHeight(mid)), trayY = h - trayH - m;
-        tray.resizeRelocate(left, trayY, mid, trayH);
+        double trayH = Math.ceil(gallery.prefHeight(mid)), trayY = h - trayH - m;
+        gallery.resizeRelocate(left, trayY, mid, trayH);
         double sideY = narrow ? 2 * m + hudH : m, sideH = (narrow ? trayY : h) - m - sideY;
         sheet.setVisible(showSheet);
         sheet.resizeRelocate(m, sideY, sheetW, sideH);
@@ -355,7 +379,7 @@ public final class Shell extends Pane {
     }
 
     private void theme(boolean dark) {
-        for (Node n : List.of(hud, tray, inspector, sheet, toast, start, ghosts)) {
+        for (Node n : List.of(hud, gallery, inspector, sheet, toast, start, ghosts)) {
             // Erst die neuen Farben setzen, damit nie eine Fläche ganz ohne Farben dasteht.
             n.getStyleClass().add(dark ? "dunkel" : "hell");
             n.getStyleClass().remove(dark ? "hell" : "dunkel");
@@ -386,7 +410,7 @@ public final class Shell extends Pane {
         if (mod && c == KeyCode.S) save(e.isShiftDown());
         else if (mod && c == KeyCode.O) chooseOpen();
         else if (mod && c == KeyCode.N) showStart(true);
-        else if (mod && c == KeyCode.K) tray.focusSearch();
+        else if (mod && c == KeyCode.K) findPart();
         else if (c == KeyCode.F5) preview();
         else if (mod && c == KeyCode.TAB) nextWindow(e.isShiftDown() ? -1 : 1);
         else if (mod && c == KeyCode.DIGIT0) canvas.fit();
@@ -630,6 +654,14 @@ public final class Shell extends Pane {
         }
     }
 
+    /** Eine Vorlage als Anfang eines neuen Projekts, schon mit Stil. */
+    public static Doc fresh(String name) throws IOException {
+        Doc d = template(name);
+        d.sheet.text = d.sheet.savedText = Theme.apply("", Theme.first());
+        d.sheet.attach(d.root);
+        return d;
+    }
+
     public static List<String> templateNames() {
         return TEMPLATES.stream().map(Template::file).toList();
     }
@@ -655,13 +687,12 @@ public final class Shell extends Pane {
             Label n = new Label(t.name), d = new Label(t.note);
             n.getStyleClass().add("start-name");
             d.getStyleClass().add("start-note");
-            b.setGraphic(new VBox(2, thumb(t, cardWidth), n, d));
+            b.setGraphic(new VBox(2, thumb(t, cardWidth, adding ? studio.doc() : null), n, d));
             b.setAccessibleText(t.name + ", " + t.note);
             b.setOnAction(e -> {
                 try {
-                    Doc fresh = template(t.file);
-                    if (adding) studio.addWindow(fresh);
-                    else if (saveFirst()) studio.open(fresh);
+                    if (adding) studio.addWindow(template(t.file));
+                    else if (saveFirst()) studio.open(fresh(t.file));
                     else return;
                     showStart(false);
                     canvas.requestFocus();
@@ -689,9 +720,15 @@ public final class Shell extends Pane {
     }
 
     /** Verkleinerte, echte Darstellung der Vorlage; als Bild, damit die Stilvorlage des Editors sie nicht berührt. */
-    private static Node thumb(Template t, double width) {
+    private static Node thumb(Template t, double width, Doc beside) {
         try {
-            Doc d = template(t.file);
+            Doc d = fresh(t.file);
+            if (beside != null) {
+                // Ein weiteres Fenster erscheint so, wie es im Projekt aussehen wird.
+                d = template(t.file);
+                d.sheet = beside.sheet;
+                if (beside.sheet.isUsedBy(beside.root)) d.sheet.attach(d.root);
+            }
             Scene scene = new Scene(Rendered.of(d).root, d.width(), d.height());
             SnapshotParameters p = new SnapshotParameters();
             double k = width / d.width() * 2;

@@ -10,6 +10,7 @@ import designer.model.Element;
 import designer.model.FxmlReader;
 import designer.model.FxmlWriter;
 import designer.model.Rendered;
+import designer.model.Theme;
 import designer.ui.Shell;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -165,6 +166,72 @@ class ProjectTest {
         });
         assertEquals("fremd", Files.readString(other.resolve("stil.css")));
         assertTrue(Files.exists(other.resolve("stil2.css")));
+    }
+
+    @Test
+    void stilWechselnBehaeltEigeneStileUndLaesstSichHerausnehmen() {
+        String own = "/* meins */\n.button { -fx-opacity: 0.9; }\n";
+        String css = Theme.apply(own, Theme.ALL.get(0));
+        css = Css.set(css, ".button", "-fx-text-fill", "red");
+        css = Css.set(css, ".root", "-fx-accent", "blue");
+        assertEquals("blue", Css.get(css, ".root", "-fx-accent"));
+        css = Theme.apply(css, Theme.ALL.get(9));
+        assertEquals(Theme.ALL.get(9).name(), Theme.current(css));
+        assertEquals("red", Css.get(css, ".button", "-fx-text-fill"));
+        assertEquals("blue", Css.get(css, ".root", "-fx-accent"));
+        css = Css.set(css, ".root", "-fx-accent", null);
+        assertEquals(Theme.ALL.get(9).accent(), Css.get(css, ".root", "-fx-accent"));
+        css = Css.remove(css, ".button");
+        assertNull(Css.get(css, ".button", "-fx-text-fill"));
+        assertTrue(css.startsWith(Theme.apply("", Theme.ALL.get(9))), "Die Vorlage selbst bleibt");
+        assertEquals("/* meins */", Theme.apply(css, null).strip());
+    }
+
+    @Test
+    void jederStilIstLesbarUndLaedtOhneFehler() throws Exception {
+        List<String> errors = new java.util.ArrayList<>();
+        assertEquals(Theme.ALL.size(), Theme.ALL.stream().map(Theme::name).distinct().count());
+        for (Theme t : Theme.ALL) {
+            double[] c = {Theme.contrast(t.text(), t.ground()), Theme.contrast(t.text(), t.surface()), Theme.contrast(t.text(), t.field()),
+                    Theme.contrast(t.quiet(), t.ground()), Theme.contrast(t.quiet(), t.surface()), Theme.contrast(t.quiet(), t.field()),
+                    Theme.contrast(t.onAccent(), t.accent()), Theme.contrast(t.onAccent(), t.second()), Theme.contrast(t.onBar(), t.bar())};
+            for (int i = 0; i < c.length; i++) if (c[i] < 4.5) errors.add(t.name() + " Paar " + i + ": " + c[i]);
+        }
+        Fx.on(() -> {
+            var seen = javafx.css.CssParser.errorsProperty();
+            for (Theme t : Theme.ALL) {
+                seen.clear();
+                for (String name : Shell.templateNames()) {
+                    Doc d = Shell.template(name);
+                    d.sheet.text = Theme.apply("", t);
+                    d.sheet.attach(d.root);
+                    Parent p = Rendered.of(d).root;
+                    new Scene(p, 900, 600);
+                    p.applyCss();
+                    p.layout();
+                }
+                seen.forEach(e -> errors.add(t.name() + ": " + e.getMessage()));
+            }
+            return null;
+        });
+        assertEquals(List.of(), errors);
+    }
+
+    @Test
+    void eigeneFarbenLassenSichLoesen() throws Exception {
+        Studio s = studio("leer");
+        run(() -> {
+            Element b = put(s, "Button", 0, 0, 80, 30);
+            s.edit(null, () -> b.set("style", "-fx-background-color: red; -fx-font-size: 20px;"));
+            s.theme(Theme.first());
+            assertEquals(1, s.painted());
+            s.unpaint();
+            assertEquals(0, s.painted());
+            assertEquals("-fx-font-size: 20px;", b.get("style"));
+            s.undo();
+            assertEquals(1, s.painted());
+            return null;
+        });
     }
 
     // ---------------------------------------------------------------- Mehrere Elemente

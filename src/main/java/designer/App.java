@@ -14,7 +14,7 @@ public final class App extends Application {
     @Override
     public void start(Stage stage) throws Exception {
         loadFonts();
-        Studio studio = new Studio(Shell.template("leer"));
+        Studio studio = new Studio(Shell.fresh("leer"));
         Shell shell = new Shell(stage, studio);
         var area = Screen.getPrimary().getVisualBounds();
         Scene scene = new Scene(shell, Math.min(1480, area.getWidth() * 0.94), Math.min(920, area.getHeight() * 0.9));

@@ -105,7 +105,7 @@
 .source .corner { -fx-background-color: transparent; }
 
 /* Bausteine */
-.tray-search { -fx-padding: 12 10 10 12; -fx-spacing: 8; -fx-pref-width: 244; -fx-min-width: 244; }
+.tray-search { -fx-padding: 12 10 10 12; -fx-spacing: 8; -fx-pref-width: 206; -fx-min-width: 206; }
 .tray-jumps { -fx-hgap: 0; -fx-vgap: 0; }
 .s-btn.jump { -fx-background-color: transparent; -fx-text-fill: s-leise; -fx-padding: 2.5 6 2.5 6; }
 .s-btn.jump:hover { -fx-text-fill: s-text; -fx-background-color: s-feld; }
@@ -176,3 +176,16 @@
 .note { -fx-text-fill: s-leise; }
 .band { -fx-fill: #1f6feb1f; -fx-stroke: #1f6feb; -fx-stroke-width: 1; }
 .rescue { -fx-background-color: s-flaeche; -fx-background-radius: 12; -fx-border-color: s-linie; -fx-border-radius: 12; -fx-padding: 12 14 14 18; }
+
+/* Reiter mit Bausteinen */
+.sheet-tabs .s-btn.seg { -fx-padding: 3.5 4 3.5 4; -fx-font-size: 12px; }
+.parts-search { -fx-padding: 6 12 8 12; -fx-spacing: 6; }
+.parts-strip { -fx-padding: 4 8 12 8; -fx-spacing: 14; }
+.parts-row { -fx-hgap: 2; -fx-vgap: 2; }
+
+/* Fertige Stile */
+.style-tile { -fx-background-color: transparent; -fx-background-radius: 10; -fx-text-fill: s-text; -fx-padding: 5 5 5 5; -fx-graphic-text-gap: 5; -fx-cursor: hand; }
+.style-tile:hover { -fx-background-color: s-feld; }
+.style-tile:chosen { -fx-background-color: s-wahl; }
+.style-shot { -fx-border-color: s-linie; -fx-border-radius: 7; }
+.style-tile:focus-visible .style-shot { -fx-border-color: s-akzent; -fx-border-width: 2; }

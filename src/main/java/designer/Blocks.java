@@ -89,7 +89,7 @@ public final class Blocks {
         own.walk(x -> images(x, from));
         Doc d = new Doc(own);
         d.imports.addAll(from.imports);
-        String css = rules(own, from.sheet.text);
+        String css = rules(own, Css.own(from.sheet.text));
         Path style = dir.resolve(name + ".css");
         if (css.isEmpty()) Files.deleteIfExists(style);
         else Studio.write(style, css);

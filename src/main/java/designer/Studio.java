@@ -8,6 +8,8 @@ import designer.model.FxmlReader;
 import designer.model.FxmlWriter;
 import designer.model.Rendered;
 import designer.model.Sheet;
+import designer.model.Style;
+import designer.model.Theme;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -518,6 +520,31 @@ public final class Studio {
     /** Setzt eine Angabe in der gemeinsamen Stilvorlage. */
     public void setShared(String selector, String property, String value) {
         shared("css" + selector + property, () -> doc.sheet.text = Css.set(doc.sheet.text, selector, property, value));
+    }
+
+    /** Setzt einen fertigen Stil für das ganze Projekt ein; null nimmt ihn heraus. Eigene Stile bleiben. */
+    public void theme(Theme t) {
+        shared(null, () -> doc.sheet.text = Theme.apply(doc.sheet.text, t));
+    }
+
+    private static final List<String> COLORS = List.of("-fx-background-color", "-fx-text-fill", "-fx-border-color", "-fx-fill");
+
+    private static boolean painted(Element e) {
+        return COLORS.stream().anyMatch(c -> Style.get(e, c) != null);
+    }
+
+    /** Wie viele Elemente eigene Farben tragen und deshalb einem Stil nicht folgen. */
+    public int painted() {
+        int[] n = {0};
+        for (Doc d : windows) d.root.walk(e -> n[0] += painted(e) ? 1 : 0);
+        return n[0];
+    }
+
+    /** Nimmt die eigenen Farben aller Elemente heraus, damit der Stil überall gilt. */
+    public void unpaint() {
+        change(null, () -> windows.forEach(d -> d.root.walk(e -> {
+            if (painted(e)) COLORS.forEach(c -> Style.set(e, c, null));
+        })), true);
     }
 
     /** Ändert die Stilvorlage und bindet sie in alle Fenster ein, die noch keine eigene haben. */

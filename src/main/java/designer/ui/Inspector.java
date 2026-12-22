@@ -253,7 +253,7 @@ public final class Inspector extends StackPane {
         s.getChildren().add(list);
         String[] shown = {null};
         refreshers.add(() -> {
-            List<String> bases = Css.rules(sheet().text).stream().map(x -> Css.base(x.selector())).filter(b -> !b.equals(".root")).distinct().toList();
+            List<String> bases = Css.rules(Css.own(sheet().text)).stream().map(x -> Css.base(x.selector())).filter(b -> !b.equals(".root")).distinct().toList();
             if (bases.toString().equals(shown[0])) return;
             shown[0] = bases.toString();
             list.getChildren().clear();
@@ -284,7 +284,7 @@ public final class Inspector extends StackPane {
         open.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
         HBox.setHgrow(open, Priority.ALWAYS);
         Button away = button("", () -> studio.shared(null, () -> {
-            for (Css.Rule r : Css.rules(sheet().text)) if (Css.base(r.selector()).equals(base)) sheet().text = Css.remove(sheet().text, r.selector());
+            for (Css.Rule r : Css.rules(Css.own(sheet().text))) if (Css.base(r.selector()).equals(base)) sheet().text = Css.remove(sheet().text, r.selector());
         }));
         away.setGraphic(new Icon("x"));
         away.getStyleClass().add("tool");
@@ -449,7 +449,7 @@ public final class Inspector extends StackPane {
                 boolean had = blocks.exists(n);
                 blocks.save(n, e, studio.doc());
                 name.clear();
-                studio.say(had ? "Der Baustein „" + n + "“ ist ersetzt. Schon eingefügte bleiben, wie sie sind." : "„" + n + "“ steht jetzt unten in der Leiste unter „Eigene“.");
+                studio.say(had ? "Der Baustein „" + n + "“ ist ersetzt. Schon eingefügte bleiben, wie sie sind." : "„" + n + "“ steht jetzt links bei den Bausteinen unter „Eigene“.");
             } catch (IOException x) {
                 studio.say("Der Baustein ließ sich nicht speichern: " + x.getMessage());
             }

@@ -6,12 +6,12 @@
 <?import javafx.scene.layout.*?>
 <BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" prefWidth="1100" prefHeight="700">
   <top>
-    <HBox alignment="CENTER_LEFT" spacing="10" style="-fx-background-color: #20344a;">
+    <HBox alignment="CENTER_LEFT" spacing="10" styleClass="leiste">
       <padding><Insets top="14" right="18" bottom="14" left="18"/></padding>
-      <Label text="Aufträge" style="-fx-text-fill: #ffffff; -fx-font-size: 24px; -fx-font-weight: bold;"/>
+      <Label text="Aufträge" styleClass="titel" style="-fx-font-size: 24px;"/>
       <Region HBox.hgrow="ALWAYS"/>
       <TextField fx:id="suche" promptText="Kunde oder Nummer" prefWidth="220"/>
-      <Button fx:id="neu" text="Neuer Auftrag" style="-fx-background-color: #ffc44d; -fx-text-fill: #20344a; -fx-font-weight: bold;"/>
+      <Button fx:id="neu" text="Neuer Auftrag" styleClass="haupt"/>
     </HBox>
   </top>
   <center>
@@ -46,6 +46,6 @@
     </SplitPane>
   </center>
   <bottom>
-    <Label fx:id="status" text="Bereit"><padding><Insets top="6" right="18" bottom="6" left="18"/></padding></Label>
+    <Label fx:id="status" text="Bereit" styleClass="leise"><padding><Insets top="6" right="18" bottom="6" left="18"/></padding></Label>
   </bottom>
 </BorderPane>

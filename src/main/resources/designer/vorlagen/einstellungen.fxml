@@ -4,9 +4,9 @@
 <?import java.lang.String?>
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
-<BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" prefWidth="900" prefHeight="620" style="-fx-background-color: #f6f7f4;">
+<BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" prefWidth="900" prefHeight="620">
   <left>
-    <VBox spacing="4" prefWidth="210" style="-fx-background-color: #dfe6d8;">
+    <VBox spacing="4" prefWidth="210" styleClass="flaeche">
       <padding><Insets top="24" right="12" bottom="24" left="12"/></padding>
       <ToggleButton text="Allgemein" selected="true" maxWidth="Infinity" alignment="CENTER_LEFT"><toggleGroup><ToggleGroup fx:id="bereiche"/></toggleGroup></ToggleButton>
       <ToggleButton text="Darstellung" toggleGroup="$bereiche" maxWidth="Infinity" alignment="CENTER_LEFT"/>
@@ -15,11 +15,11 @@
     </VBox>
   </left>
   <center>
-    <ScrollPane fitToWidth="true" style="-fx-background-color: transparent;">
+    <ScrollPane fitToWidth="true">
       <content>
         <VBox spacing="18">
           <padding><Insets top="28" right="36" bottom="28" left="36"/></padding>
-          <Label text="Allgemein" style="-fx-font-size: 30px; -fx-font-weight: bold;"/>
+          <Label text="Allgemein" styleClass="titel"/>
           <HBox alignment="CENTER_LEFT" spacing="12">
             <Label text="Sprache" maxWidth="Infinity" HBox.hgrow="ALWAYS"/>
             <ComboBox fx:id="sprache" promptText="Deutsch" prefWidth="180">

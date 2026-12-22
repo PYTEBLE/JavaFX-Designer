@@ -6,7 +6,7 @@ Die Leinwand zeigt keine Nachbildung: Jede Änderung wird als FXML geschrieben u
 
 ## Bedienen
 
-- Bausteine aus der Leiste unten ins Fenster ziehen, oder anklicken, um sie in die Auswahl einzufügen.
+- Bausteine aus dem Reiter links ins Fenster ziehen, oder anklicken, um sie in die Auswahl einzufügen.
 - Links steht das FXML als Gliederung. Zeilen lassen sich ziehen, um Elemente umzuhängen.
 - Rechts stehen die Eigenschaften. „Raum“ legt fest, ob ein Element seinem Inhalt folgt, fest bleibt oder den Platz füllt.
 - Die blaue Ecke am Fenster zieht es größer und kleiner, um das Verhalten bei anderen Größen zu prüfen. Die Startgröße ändert sich dabei nicht.
@@ -16,6 +16,12 @@ Die Leinwand zeigt keine Nachbildung: Jede Änderung wird als FXML geschrieben u
 ### Mehrere Elemente
 
 Strg und Klick nimmt Elemente zur Auswahl dazu, ebenso ein Rahmen, der vom Hintergrund aus aufgezogen wird. Die Auswahl lässt sich zusammen verschieben, ausrichten, mit gleichen Abständen verteilen, einfärben und in einen Behälter legen.
+
+### Fertige Stile
+
+Die Leiste unten bietet 29 fertige Stile in den Gruppen Hell, Dunkel, Bunt und Besonders. Ein Klick gilt für alle Fenster des Projekts. Der Stil steht als eigener Abschnitt am Anfang von `stil.css`; eigene Angaben folgen dahinter, gehen vor und bleiben beim Wechsel erhalten. Einzeln gefärbte Elemente behalten ihre Farbe, bis du „Eigene Farben lösen“ wählst.
+
+Für eigene Elemente gibt es die CSS-Klassen `titel`, `leise`, `haupt`, `leiste` und `flaeche`. Neue Stile kommen in `model/Theme`.
 
 ### Gemeinsame Stile
 
@@ -27,7 +33,7 @@ Ein Projekt ist ein Ordner: Jede FXML-Datei darin ist ein Fenster. Das Plus link
 
 ### Eigene Bausteine
 
-„Eigener Baustein“ unter „Aufbau“ speichert das gewählte Element samt Inhalt und CSS-Klassen. Es steht danach vorne in der Leiste, in jedem Projekt. Die Dateien liegen unter `%APPDATA%\JavaFX Designer\bausteine`.
+„Eigener Baustein“ unter „Aufbau“ speichert das gewählte Element samt Inhalt und CSS-Klassen. Es steht danach links ganz oben bei den Bausteinen, in jedem Projekt. Die Dateien liegen unter `%APPDATA%\JavaFX Designer\bausteine`.
 
 ### Sicherung
 
@@ -48,7 +54,7 @@ GitHub baut das Windows-Programm bei jedem Pull Request und hängt es an den Lau
 ## Aufbau
 
 - `model`: Dokument, Bausteinkatalog, FXML lesen und schreiben. Neue Bausteine kommen in `Catalog`.
-- `ui`: Leinwand, Bausteinleiste, Gliederung, Eigenschaften, Fenster.
+- `ui`: Leinwand, Bausteine, Stilleiste, Gliederung, Eigenschaften, Fenster.
 - `Studio`: Zustand, Auswahl und Verlauf. Jede Änderung läuft über `Studio.edit`.
 - `Project`, `Blocks`, `Backup`: Ordner öffnen, eigene Bausteine, Sicherung.
 
