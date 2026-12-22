@@ -1,0 +1,44 @@
+name: Windows-Programm
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Testen und bauen
+        run: mvn -B package
+      - name: Programmordner erstellen
+        shell: pwsh
+        run: ./packaging/windows.ps1
+      - name: Prüfen, ob das Programm sein Fenster öffnet
+        shell: pwsh
+        run: |
+          $p = Start-Process "dist/JavaFX Designer/JavaFX Designer.exe" -PassThru
+          $title = ""
+          for ($i = 0; $i -lt 30 -and -not $title; $i++) {
+            Start-Sleep 1
+            # Der Starter kann einen zweiten Prozess gleichen Namens anlegen, dem das Fenster gehört.
+            $title = Get-Process "JavaFX Designer" -ErrorAction SilentlyContinue | ForEach-Object MainWindowTitle | Where-Object { $_ } | Select-Object -First 1
+          }
+          Get-Process "JavaFX Designer" -ErrorAction SilentlyContinue | Stop-Process
+          if ($title -notlike "*JavaFX Designer*") { throw "Kein Fenster gefunden. Titel: '$title'" }
+          "Fenster offen: $title"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JavaFX-Designer-Windows
+          path: dist/
+          if-no-files-found: error
