@@ -50,7 +50,8 @@ public final class Canvas extends Pane {
     private final Pane overlay = new Pane();
     private final Pane marks = new Pane();
     private final Pane guides = new Pane();
-    private final Label digits = new Label();
+    private final Label size = new Label();
+    private final Region backdrop = new Region();
     private final Region grip = new Region();
     private final DoubleProperty testWidth = new SimpleDoubleProperty(), testHeight = new SimpleDoubleProperty();
     private final DoubleProperty zoom = new SimpleDoubleProperty(1);
@@ -82,17 +83,16 @@ public final class Canvas extends Pane {
         overlay.getStylesheets().add(stylesheet);
         overlay.getStyleClass().add("studio");
         bar.getStyleClass().add("frame-bar");
-        digits.getStyleClass().add("digits");
-        digits.setMouseTransparent(true);
-        digits.setAccessibleText("Größe des Testfensters");
+        size.getStyleClass().add("frame-size");
+        backdrop.getStyleClass().add("frame-shadow");
 
-        // Untergrund und Zahlen brauchen die Stilvorlage, der Entwurf darf sie nicht sehen.
-        Pane ground = new Pane(digits);
+        // Untergrund und Fensterleiste brauchen die Stilvorlage, der Entwurf darf sie nicht sehen.
+        Pane ground = new Pane();
         ground.getStylesheets().add(stylesheet);
         ground.getStyleClass().addAll("studio", "ground");
         ground.prefWidthProperty().bind(widthProperty());
         ground.prefHeightProperty().bind(heightProperty());
-        Pane barHost = new Pane(bar);
+        Pane barHost = new Pane(backdrop, bar, size);
         barHost.getStylesheets().add(stylesheet);
         barHost.getStyleClass().add("studio");
         bar.prefWidthProperty().bind(barHost.widthProperty());
@@ -147,10 +147,13 @@ public final class Canvas extends Pane {
         place();
     }
 
-    /** Platz und Größe der Maßzahlen, die hinter dem Fenster auf dem Untergrund stehen. */
-    public void setDigits(double y, double size) {
-        digits.setStyle("-fx-font-size: " + Studio.fmt(size) + "px;");
-        digits.setLayoutY(y);
+    /** Hell oder dunkel gilt nur für die Teile des Editors, nie für den Entwurf. */
+    public void setTheme(boolean dark) {
+        for (Node n : List.of(getChildren().get(0), world.getChildren().get(0), overlay)) {
+            // Erst die neuen Farben setzen, damit nie eine Fläche ganz ohne Farben dasteht.
+            n.getStyleClass().add(dark ? "dunkel" : "hell");
+            n.getStyleClass().remove(dark ? "hell" : "dunkel");
+        }
     }
 
     private void show() {
@@ -184,7 +187,11 @@ public final class Canvas extends Pane {
         host.resize(w, h);
         Region barHost = (Region) world.getChildren().get(0);
         barHost.resize(w, BAR);
-        digits.setText(Studio.fmt(Math.round(w)) + " × " + Studio.fmt(Math.round(h)));
+        size.setText(Studio.fmt(Math.round(w)) + " × " + Studio.fmt(Math.round(h)));
+        barHost.applyCss();
+        size.autosize();
+        size.relocate(w - size.getWidth() - 12, (BAR - size.getHeight()) / 2);
+        backdrop.resizeRelocate(0, 0, w, h + BAR);
         host.applyCss();
         host.layout();
         place();
@@ -204,7 +211,6 @@ public final class Canvas extends Pane {
         world.setLayoutX(Math.round(free.getLeft() + (availW - w * z) / 2 + panX));
         world.setLayoutY(Math.round(free.getTop() + (availH - h * z) / 2 + panY));
         overlay.resizeRelocate(0, 0, getWidth(), getHeight());
-        digits.setLayoutX(free.getLeft() + 20);
         drawSelection();
     }
 

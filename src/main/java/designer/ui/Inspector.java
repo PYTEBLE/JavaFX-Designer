@@ -27,7 +27,6 @@ import javafx.scene.control.TextField;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
-import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -48,7 +47,6 @@ public final class Inspector extends StackPane {
 
     private final Studio studio;
     private final Canvas canvas;
-    private final Consumer<String> groundChanger;
     private final VBox body = new VBox();
     private final ScrollPane scroll = new ScrollPane(body);
     /** Neue Felder melden sich hier an; für die Attributliste zeigt die Variable kurz auf deren eigene Liste. */
@@ -56,10 +54,9 @@ public final class Inspector extends StackPane {
     private boolean refreshing;
     private String structureKey = "";
 
-    public Inspector(Studio studio, Canvas canvas, Consumer<String> groundChanger) {
+    public Inspector(Studio studio, Canvas canvas) {
         this.studio = studio;
         this.canvas = canvas;
-        this.groundChanger = groundChanger;
         getStyleClass().add("inspector");
         body.getStyleClass().add("inspector-body");
         scroll.getStyleClass().add("s-scroll");
@@ -121,14 +118,6 @@ public final class Inspector extends StackPane {
         }));
         code.getChildren().add(field("CSS-Datei", () -> root.get("stylesheets"), () -> "keine", v -> studio.setAttr(root, "stylesheets", v)));
         code.getChildren().add(button("CSS-Datei wählen", () -> pick("CSS-Dateien", List.of("*.css"), p -> studio.setAttr(root, "stylesheets", p))));
-        VBox look = section("Arbeitsfläche");
-        FlowPane inks = new FlowPane(6, 6);
-        for (String g : List.of("Ziegel", "Moos", "Umbra")) {
-            Button b = button(g, () -> groundChanger.accept(g));
-            b.getStyleClass().add("ink-" + g.toLowerCase(java.util.Locale.ROOT));
-            inks.getChildren().add(b);
-        }
-        look.getChildren().add(inks);
         VBox keys = section("Tasten");
         GridPane g = new GridPane();
         g.getStyleClass().add("keys");

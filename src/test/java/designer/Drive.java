@@ -112,8 +112,8 @@ public final class Drive {
         }
         Fx.on(() -> { stage.setWidth(900); stage.setHeight(640); return null; });
         pause(200);
-        click(Fx.on(() -> { Node n = shell.lookupAll(".hud-btn").stream().filter(b -> b instanceof javafx.scene.control.Button hb && hb.getText().startsWith("FXML z")).findFirst().get(); return n.localToScene(10, 10); }), 1);
-        click(Fx.on(() -> { Node n = shell.lookupAll(".tab").stream().filter(b -> b instanceof javafx.scene.control.Button hb && hb.getText().equals("Quelltext")).findFirst().get(); return n.localToScene(10, 10); }), 1);
+        click(Fx.on(() -> { Node n = shell.lookupAll(".tool").stream().filter(b -> b.getAccessibleText() != null && b.getAccessibleText().startsWith("FXML ein")).findFirst().get(); return n.localToScene(10, 10); }), 1);
+        click(Fx.on(() -> { Node n = shell.lookupAll(".seg").stream().filter(b -> b instanceof javafx.scene.control.Button hb && hb.getText().equals("Quelltext")).findFirst().get(); return n.localToScene(10, 10); }), 1);
         shot("8-quelltext");
         press(KeyCode.F5);
         pause(300);
@@ -121,6 +121,8 @@ public final class Drive {
         Fx.on(() -> { studio.select(null); return null; });
         Fx.on(() -> { stage.setWidth(1480); stage.setHeight(920); return null; });
         shot("9-dokument");
+        Fx.on(() -> { shell.lookupAll(".tool").stream().filter(b -> "Helle oder dunkle Oberfläche".equals(b.getAccessibleText())).map(b -> (javafx.scene.control.Button) b).findFirst().get().fire(); studio.select(studio.doc().root.children.get(1)); return null; });
+        shot("9-andere-ansicht");
         System.out.println("fertig");
         Platform.exit();
     }

@@ -32,7 +32,7 @@ public final class App extends Application {
     }
 
     public static void loadFonts() {
-        for (String f : List.of("Familjen-400", "Familjen-600", "Familjen-700", "Sometype-400", "Sometype-600")) {
+        for (String f : List.of("Geist-400", "Geist-600", "GeistMono-400")) {
             Font.loadFont(App.class.getResourceAsStream("/designer/fonts/" + f + ".ttf"), 12);
         }
     }

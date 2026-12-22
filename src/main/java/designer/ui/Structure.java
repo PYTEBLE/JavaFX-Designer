@@ -110,8 +110,10 @@ public final class Structure extends StackPane {
                 getChildren().add(stem);
             }
             Catalog.Type t = Catalog.get(e.type);
+            Icon icon = new Icon(t == null ? "foreign" : e.type);
+            icon.getStyleClass().add(t == null ? "icon-foreign" : t.isContainer() ? "icon-box" : "icon-leaf");
             Label tag = new Label(e.type);
-            tag.getStyleClass().addAll("tag", t == null ? "tag-foreign" : t.isContainer() ? "tag-box" : "tag-leaf");
+            tag.getStyleClass().add("tag");
             tag.setMinWidth(Region.USE_PREF_SIZE);
             HBox text = new HBox();
             Catalog.Type pt = e.parent == null ? null : Catalog.get(e.parent.type);
@@ -137,7 +139,7 @@ public final class Structure extends StackPane {
             text.getStyleClass().add("row-text");
             text.setMinWidth(0);
             HBox.setHgrow(text, Priority.ALWAYS);
-            getChildren().add(text);
+            getChildren().addAll(icon, text);
             setAccessibleText(e.type + " " + d);
 
             setOnMousePressed(m -> {

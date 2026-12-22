@@ -24,9 +24,11 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextInputControl;
+import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -38,6 +40,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.Rectangle;
 import javafx.scene.transform.Scale;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
@@ -61,7 +64,7 @@ public final class Shell extends Pane {
     private final Tray tray;
     private final BorderlessSheet sheet;
     private final HBox hud = new HBox();
-    private final FlowPane sizes = new FlowPane(4, 4);
+    private final HBox sizes = new HBox();
     private final Button openSheet, openInspector;
     private final VBox start = new VBox();
     private final Label toast = new Label();
@@ -70,7 +73,8 @@ public final class Shell extends Pane {
     private final Preferences prefs = Preferences.userNodeForPackage(Shell.class);
     private Stage preview;
     private boolean sheetOpen, inspectorOpen;
-    private Button undo, redo, zoomFit, adopt;
+    private Button undo, redo, zoomFit, adopt, themeButton, play, export, zoomOut, zoomIn;
+    private boolean offerSize;
 
     public Shell(Stage stage, Studio studio) {
         this.stage = stage;
@@ -80,11 +84,10 @@ public final class Shell extends Pane {
         structure = new Structure(studio);
         ghosts.setMouseTransparent(true);
         tray = new Tray(studio, canvas, ghosts);
-        inspector = new Inspector(studio, canvas, this::ground);
+        inspector = new Inspector(studio, canvas);
         sheet = new BorderlessSheet();
-        openSheet = Inspector.button("FXML zeigen", () -> flip(true));
-        openInspector = Inspector.button("Eigenschaften", () -> flip(false));
-        for (Button b : List.of(openSheet, openInspector)) b.getStyleClass().add("hud-btn");
+        openSheet = tool("left", null, "FXML ein- und ausblenden", () -> flip(true));
+        openInspector = tool("right", null, "Eigenschaften ein- und ausblenden", () -> flip(false));
         buildHud();
         toast.getStyleClass().add("toast");
         toast.setWrapText(true);
@@ -98,7 +101,7 @@ public final class Shell extends Pane {
             r.getStyleClass().add("studio");
         }
         getChildren().addAll(canvas, hud, tray, sheet, inspector, toast, start, ghosts);
-        ground(prefs.get("ground", "Ziegel"));
+        theme(prefs.getBoolean("dark", true));
 
         studio.setNotifier(this::say);
         studio.onDocument(this::status);
@@ -129,24 +132,23 @@ public final class Shell extends Pane {
     private final class BorderlessSheet extends VBox {
         BorderlessSheet() {
             getStyleClass().add("sheet");
-            HBox file = new HBox(plain("Neu", () -> showStart(true)), plain("Öffnen", () -> chooseOpen()), plain("Speichern", () -> save(false)));
+            HBox file = new HBox(tool("neu", "Neu", "Neuer Entwurf, Strg N", () -> showStart(true)), tool("open", "Öffnen", "FXML-Datei öffnen, Strg O", Shell.this::chooseOpen),
+                    tool("save", "Speichern", "Speichern, Strg S", () -> save(false)));
             file.getStyleClass().add("sheet-file");
-            Label head = new Label("FXML");
-            head.getStyleClass().add("sheet-title");
-            Button tree = plain("Gliederung", null), source = plain("Quelltext", null);
-            for (Button b : List.of(tree, source)) b.getStyleClass().add("tab");
-            Runnable[] pick = {() -> view(tree, source, false), () -> view(source, tree, true)};
-            tree.setOnAction(e -> pick[0].run());
-            source.setOnAction(e -> pick[1].run());
+            Button tree = Inspector.button("Gliederung", () -> { }), source = Inspector.button("Quelltext", () -> { });
+            tree.setOnAction(e -> view(tree, source, false));
+            source.setOnAction(e -> view(source, tree, true));
             HBox tabs = new HBox(tree, source);
-            tabs.getStyleClass().add("sheet-tabs");
-            pick[0].run();
+            tabs.getStyleClass().addAll("segments", "sheet-tabs");
+            for (Button b : List.of(tree, source)) {
+                b.getStyleClass().add("seg");
+                b.setMaxWidth(Double.MAX_VALUE);
+                b.setPrefWidth(120);
+                HBox.setHgrow(b, Priority.ALWAYS);
+            }
+            view(tree, source, false);
             VBox.setVgrow(structure, Priority.ALWAYS);
-            Button export = new Button("FXML exportieren");
-            export.getStyleClass().add("export");
-            export.setMaxWidth(Double.MAX_VALUE);
-            export.setOnAction(e -> save(true));
-            getChildren().addAll(file, head, tabs, structure, export);
+            getChildren().addAll(file, tabs, structure);
         }
 
         private void view(Button on, Button off, boolean src) {
@@ -155,55 +157,62 @@ public final class Shell extends Pane {
             off.pseudoClassStateChanged(chosen, false);
             structure.showSource(src);
         }
-
-        private Button plain(String text, Runnable r) {
-            Button b = new Button(text);
-            b.getStyleClass().add("plain");
-            b.setMinWidth(USE_PREF_SIZE);
-            if (r != null) b.setOnAction(e -> r.run());
-            return b;
-        }
     }
 
     private void buildHud() {
         hud.getStyleClass().add("hud");
-        sizes.getStyleClass().add("hud-group");
-        sizes.setMinWidth(0);
-        Object[][] presets = {{"Start", 0, 0}, {"480", 480, 720}, {"768", 768, 900}, {"1280", 1280, 800}, {"1920", 1920, 1080}};
-        for (Object[] p : presets) {
-            int w = (int) p[1], h = (int) p[2];
-            Button b = hudButton((String) p[0], w == 0 ? "Startgröße des Fensters" : "Mit " + w + " mal " + h + " testen", () -> {
-                canvas.testWidthProperty().set(w == 0 ? studio.doc().width() : w);
-                canvas.testHeightProperty().set(w == 0 ? studio.doc().height() : h);
+        sizes.getStyleClass().addAll("segments", "hud-sizes");
+        int[][] presets = {{0, 0}, {480, 720}, {768, 900}, {1280, 800}, {1920, 1080}};
+        for (int[] p : presets) {
+            Button b = Inspector.button(p[0] == 0 ? "Start" : String.valueOf(p[0]), () -> {
+                canvas.testWidthProperty().set(p[0] == 0 ? studio.doc().width() : p[0]);
+                canvas.testHeightProperty().set(p[0] == 0 ? studio.doc().height() : p[1]);
                 canvas.fit();
             });
+            help(b, p[0] == 0 ? "Startgröße des Fensters" : "Mit " + p[0] + " × " + p[1] + " testen");
+            b.getStyleClass().add("seg");
+            b.setMinWidth(USE_PREF_SIZE);
+            b.setUserData(p);
             sizes.getChildren().add(b);
         }
-        adopt = hudButton("Als Startgröße", "Diese Größe als Startgröße des Fensters übernehmen", () -> studio.edit(null, () -> {
+        sizes.setMinWidth(USE_PREF_SIZE);
+        adopt = Inspector.button("Als Startgröße", () -> studio.edit(null, () -> {
             studio.doc().root.set("prefWidth", Studio.fmt(canvas.testWidthProperty().get()));
             studio.doc().root.set("prefHeight", Studio.fmt(canvas.testHeightProperty().get()));
         }));
-        sizes.getChildren().add(adopt);
-        undo = hudButton("Zurück", "Letzten Schritt zurücknehmen, Strg Z", studio::undo);
-        redo = hudButton("Vor", "Schritt wiederholen, Strg Y", studio::redo);
-        zoomFit = hudButton("100 %", "Ganzes Fenster einpassen", canvas::fit);
-        Button play = hudButton("Vorschau", "Fenster zum Ausprobieren öffnen, F5", this::preview);
-        play.getStyleClass().add("hud-play");
-        HBox right = new HBox(4, undo, redo, hudButton("−", "Verkleinern", () -> canvas.zoomBy(0.8)), zoomFit, hudButton("+", "Vergrößern", () -> canvas.zoomBy(1.25)), play);
-        right.getStyleClass().add("hud-group");
-        right.setMinWidth(USE_PREF_SIZE);
-        HBox.setHgrow(sizes, Priority.ALWAYS);
-        hud.getChildren().addAll(sizes, right);
-        hud.setAlignment(Pos.TOP_LEFT);
-        hud.setPickOnBounds(false);
+        help(adopt, "Diese Größe als Startgröße des Fensters übernehmen");
+        adopt.getStyleClass().add("tool");
+        undo = tool("undo", null, "Zurücknehmen, Strg Z", studio::undo);
+        redo = tool("redo", null, "Wiederholen, Strg Y", studio::redo);
+        zoomOut = tool("minus", null, "Verkleinern", () -> canvas.zoomBy(0.8));
+        zoomIn = tool("plus", null, "Vergrößern", () -> canvas.zoomBy(1.25));
+        zoomFit = Inspector.button("100 %", canvas::fit);
+        zoomFit.getStyleClass().addAll("tool", "zoom");
+        help(zoomFit, "Ganzes Fenster einpassen, Strg 0");
+        themeButton = tool("sun", null, "Helle oder dunkle Oberfläche", () -> theme(!prefs.getBoolean("dark", true)));
+        play = tool("play", "Vorschau", "Fenster zum Ausprobieren öffnen, F5", this::preview);
+        export = tool("export", "FXML exportieren", "Als FXML-Datei exportieren", () -> save(true));
+        export.getStyleClass().add("primary");
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        hud.getChildren().addAll(sizes, adopt, gap, undo, redo, zoomOut, zoomFit, zoomIn, themeButton, play, export);
+        hud.setAlignment(Pos.CENTER_LEFT);
     }
 
-    private Button hudButton(String text, String help, Runnable r) {
-        Button b = Inspector.button(text, r);
-        b.getStyleClass().add("hud-btn");
+    private static Button tool(String icon, String text, String help, Runnable r) {
+        Button b = Inspector.button(text == null ? "" : text, r);
+        b.setGraphic(new Icon(icon));
+        b.getStyleClass().add("tool");
         b.setMinWidth(USE_PREF_SIZE);
-        b.setAccessibleText(help);
+        help(b, help);
         return b;
+    }
+
+    private static void help(Button b, String text) {
+        b.setAccessibleText(text);
+        Tooltip t = new Tooltip(text);
+        t.setShowDelay(Duration.millis(400));
+        b.setTooltip(t);
     }
 
     private void status() {
@@ -212,8 +221,15 @@ public final class Shell extends Pane {
         zoomFit.setText(Math.round(canvas.zoomProperty().get() * 100) + " %");
         Doc d = studio.doc();
         boolean differs = Math.round(canvas.testWidthProperty().get()) != Math.round(d.width()) || Math.round(canvas.testHeightProperty().get()) != Math.round(d.height());
-        adopt.setVisible(differs);
-        adopt.setManaged(differs);
+        if (offerSize != differs) {
+            offerSize = differs;
+            requestLayout();
+        }
+        for (Node n : sizes.getChildren()) {
+            int[] p = (int[]) n.getUserData();
+            double w = p[0] == 0 ? d.width() : p[0], h = p[0] == 0 ? d.height() : p[1];
+            n.pseudoClassStateChanged(javafx.css.PseudoClass.getPseudoClass("chosen"), canvas.testWidthProperty().get() == w && canvas.testHeightProperty().get() == h);
+        }
         stage.setTitle((studio.dirty() ? "• " : "") + d.name() + " – JavaFX Designer");
     }
 
@@ -238,16 +254,10 @@ public final class Shell extends Pane {
     protected void layoutChildren() {
         double w = getWidth(), h = getHeight();
         boolean narrow = narrow(), low = h < 660;
-        double sheetW = Math.max(276, Math.min(380, w * 0.23)), inspectorW = Math.max(276, Math.min(330, w * 0.21));
+        double m = 10, sheetW = Math.max(264, Math.min(340, w * 0.21)), inspectorW = Math.max(268, Math.min(320, w * 0.2));
         tray.setCompact(low);
         boolean showSheet = !narrow || sheetOpen, showInspector = !narrow || inspectorOpen;
-        double left = narrow ? 0 : sheetW, right = narrow ? 0 : inspectorW;
-        double trayH = Math.ceil(tray.prefHeight(w - left - right));
-        tray.resizeRelocate(left, h - trayH, w - left - right, trayH);
-        sheet.setVisible(showSheet);
-        sheet.resizeRelocate(0, 0, sheetW, narrow ? h - trayH : h);
-        inspector.setVisible(showInspector);
-        inspector.resizeRelocate(w - inspectorW, narrow ? 44 : 0, inspectorW, narrow ? h - trayH - 44 : h);
+        double left = narrow ? m : sheetW + 2 * m, right = narrow ? m : inspectorW + 2 * m, mid = w - left - right;
 
         if (narrow != hud.getChildren().contains(openSheet)) {
             if (narrow) {
@@ -255,39 +265,44 @@ public final class Shell extends Pane {
                 hud.getChildren().add(openInspector);
             } else hud.getChildren().removeAll(openSheet, openInspector);
         }
-        openSheet.setMinWidth(USE_PREF_SIZE);
-        openInspector.setMinWidth(USE_PREF_SIZE);
-        boolean tight = narrow && sheetOpen;
-        sizes.setVisible(!tight);
-        sizes.setManaged(!tight);
-        openInspector.setVisible(!tight);
-        openInspector.setManaged(!tight);
-        double hudX = narrow && sheetOpen ? sheetW : left;
-        openSheet.setText(sheetOpen ? "FXML schließen" : "FXML zeigen");
-        double hudW = Math.max(200, w - hudX - right);
-        double hudH = hud.prefHeight(hudW);
-        hud.resizeRelocate(hudX, 0, hudW, hudH);
+        // Wird es eng, bleiben von den Knöpfen erst nur noch die Symbole.
+        boolean tight = mid < 860;
+        play.setContentDisplay(tight ? ContentDisplay.GRAPHIC_ONLY : ContentDisplay.LEFT);
+        export.setText(tight ? "Export" : "FXML exportieren");
+        for (Button b : List.of(zoomOut, zoomIn)) {
+            b.setManaged(mid > 660);
+            b.setVisible(mid > 660);
+        }
+        adopt.setManaged(offerSize && mid > 700);
+        adopt.setVisible(offerSize && mid > 700);
+        double hudH = Math.ceil(hud.prefHeight(mid));
+        hud.resizeRelocate(left, m, mid, hudH);
+        double trayH = Math.ceil(tray.prefHeight(mid)), trayY = h - trayH - m;
+        tray.resizeRelocate(left, trayY, mid, trayH);
+        double sideY = narrow ? 2 * m + hudH : m, sideH = (narrow ? trayY : h) - m - sideY;
+        sheet.setVisible(showSheet);
+        sheet.resizeRelocate(m, sideY, sheetW, sideH);
+        inspector.setVisible(showInspector);
+        inspector.resizeRelocate(w - inspectorW - m, sideY, inspectorW, sideH);
         canvas.resizeRelocate(0, 0, w, h);
-        double band = h > 860 && w > 1200 ? 104 : h > 600 ? 54 : 0;
-        canvas.setDigits(hudH - band * 0.16, Math.max(1, band * 0.98));
-        canvas.setFree(new Insets(hudH + band * 0.82, right, trayH, left));
+        canvas.setFree(new Insets(2 * m + hudH, right, trayH + 2 * m, left));
         start.resizeRelocate(0, 0, w, h);
         ghosts.resizeRelocate(0, 0, w, h);
-        double tw = Math.min(520, w - left - right - 32);
+        double tw = Math.min(520, mid - 32);
         toast.setMaxWidth(tw);
         double pw = Math.min(tw, toast.prefWidth(-1)), ph = toast.prefHeight(pw);
-        toast.resizeRelocate(left + (w - left - right - pw) / 2, h - trayH - ph - 16, pw, ph);
+        toast.resizeRelocate(left + (mid - pw) / 2, trayY - ph - 12, pw, ph);
     }
 
-    private void ground(String name) {
-        for (Node n : getChildren()) n.getStyleClass().removeAll("g-ziegel", "g-moos", "g-umbra");
-        String c = "g-" + name.toLowerCase(java.util.Locale.ROOT);
-        canvas.getStyleClass().removeAll("g-ziegel", "g-moos", "g-umbra");
-        ((Node) canvas.getChildren().get(0)).getStyleClass().removeAll("g-ziegel", "g-moos", "g-umbra");
-        canvas.getChildren().get(0).getStyleClass().add(c);
-        hud.getStyleClass().add(c);
-        start.getStyleClass().add(c);
-        prefs.put("ground", name);
+    private void theme(boolean dark) {
+        for (Node n : List.of(hud, tray, inspector, sheet, toast, start, ghosts)) {
+            // Erst die neuen Farben setzen, damit nie eine Fläche ganz ohne Farben dasteht.
+            n.getStyleClass().add(dark ? "dunkel" : "hell");
+            n.getStyleClass().remove(dark ? "hell" : "dunkel");
+        }
+        canvas.setTheme(dark);
+        ((Icon) themeButton.getGraphic()).show(dark ? "sun" : "moon");
+        prefs.putBoolean("dark", dark);
     }
 
     public void say(String message) {
@@ -465,11 +480,10 @@ public final class Shell extends Pane {
         start.setVisible(on);
         if (!on) return;
         start.getStyleClass().add("start");
-        Label head = new Label("Womit fängst du an?");
+        Label head = new Label("Neues Fenster");
         head.getStyleClass().add("start-head");
-        double room = Math.max(620, (getWidth() > 0 ? getWidth() : stage.getScene().getWidth()) - 112);
-        head.setStyle("-fx-font-size: " + Math.round(Math.min(170, room * 0.1)) + "px;");
-        int perRow = room > 1100 ? 4 : 2;
+        double room = Math.min(1240, Math.max(620, (getWidth() > 0 ? getWidth() : stage.getScene().getWidth()) - 112));
+        int perRow = room > 1000 ? 4 : 2;
         double cardWidth = Math.floor((room - 20 * (perRow - 1) - 12) / perRow);
         FlowPane cards = new FlowPane();
         cards.getStyleClass().add("start-cards");
@@ -480,7 +494,7 @@ public final class Shell extends Pane {
             Label n = new Label(t.name), d = new Label(t.note);
             n.getStyleClass().add("start-name");
             d.getStyleClass().add("start-note");
-            b.setGraphic(new VBox(thumb(t, cardWidth), n, d));
+            b.setGraphic(new VBox(2, thumb(t, cardWidth), n, d));
             b.setAccessibleText(t.name + ", " + t.note);
             b.setOnAction(e -> {
                 if (!saveFirst()) return;
@@ -496,12 +510,13 @@ public final class Shell extends Pane {
         }
         cards.getChildren().addAll(all);
         Button open = Inspector.button("FXML-Datei öffnen", this::chooseOpen), back = Inspector.button("Zurück zum Entwurf", () -> showStart(false));
-        for (Button b : List.of(open, back)) b.getStyleClass().add("hud-btn");
-        HBox more = new HBox(6, open, back);
+                HBox more = new HBox(8, open, back);
         VBox inner = new VBox(head, cards, more);
         inner.getStyleClass().add("start-inner");
-        ScrollPane s = new ScrollPane(inner);
+        ScrollPane s = new ScrollPane(new StackPane(inner));
         s.setFitToWidth(true);
+        s.setFitToHeight(true);
+        inner.setMaxWidth(room + 112);
         s.getStyleClass().add("s-scroll");
         VBox.setVgrow(s, Priority.ALWAYS);
         start.getChildren().setAll(s);
@@ -524,7 +539,11 @@ public final class Shell extends Pane {
             v.setViewport(new javafx.geometry.Rectangle2D(0, 0, width * 2, Math.min(h * 2, v.getImage().getHeight())));
             v.setFitWidth(width);
             v.setPreserveRatio(true);
+            Rectangle clip = new Rectangle(width, h);
+            clip.setArcWidth(20);
+            clip.setArcHeight(20);
             StackPane frame = new StackPane(v);
+            frame.setClip(clip);
             frame.setAlignment(Pos.BOTTOM_LEFT);
             frame.setMinHeight(h);
             StackPane rim = new StackPane();

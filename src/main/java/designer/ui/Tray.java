@@ -107,7 +107,7 @@ public final class Tray extends BorderPane {
             b.getStyleClass().add("jump");
             jumps.getChildren().add(b);
         }
-        jumps.setPrefWrapLength(160);
+        jumps.setPrefWrapLength(190);
         jumpList = jumps;
         VBox left = new VBox(search, jumps);
         left.getStyleClass().add("tray-search");
