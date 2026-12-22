@@ -127,6 +127,10 @@ public final class Canvas extends Pane {
         studio.onDocument(this::show);
         studio.onSelection(this::drawSelection);
 
+        // Felder im Entwurf dürfen nie die Tastatur bekommen, sonst landete Entf in einem Textfeld statt beim Löschen.
+        sceneProperty().flatMap(javafx.scene.Scene::focusOwnerProperty).addListener((o, was, is) -> {
+            for (Node n = is; n != null; n = n.getParent()) if (n == host) javafx.application.Platform.runLater(overlay::requestFocus);
+        });
         overlay.addEventHandler(MouseEvent.MOUSE_PRESSED, this::pressed);
         overlay.addEventHandler(MouseEvent.MOUSE_DRAGGED, this::dragged);
         overlay.addEventHandler(MouseEvent.MOUSE_RELEASED, this::released);

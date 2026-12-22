@@ -213,6 +213,9 @@ public final class Drive {
         button("Alle Knöpfe");
         button("Maus darauf");
         shot("a-dunkel");
+        Fx.on(() -> { studio.rendered().root.lookup(".text-field").requestFocus(); return null; });
+        pause(150);
+        check(!(Fx.on(() -> stage.getScene().getFocusOwner()) instanceof javafx.scene.control.TextField), "Felder im Entwurf bekommen die Tastatur nicht");
         fire("Helle oder dunkle Oberfläche");
         check("Fenster.fxml".equals(login.get(Studio.LINK)), "Knopf öffnet: " + login.get(Studio.LINK));
         press(KeyCode.F5);
